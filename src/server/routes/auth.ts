@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { parents, passwordResets, roles, schools, users } from '../../db/schema.ts';
 import { DEFAULT_ROLE_PERMISSIONS, requireAuth, type AuthenticatedRequest } from '../rbac.ts';
+import { getPublicSupabaseConfig } from '../../lib/supabase-admin.ts';
 import {
   hashPassword,
   rateLimit,
@@ -85,6 +86,26 @@ router.post('/google', requireAuth, async (req: AuthenticatedRequest, res) => {
     actorEmail: user.email,
     actorRole: user.roleKey,
     action: 'USER_GOOGLE_LOGIN',
+    entityType: 'user',
+    entityId: user.id,
+  });
+  res.json({ user });
+});
+
+router.get('/providers', (_req, res) => {
+  res.json({
+    firebase: true,
+    supabase: getPublicSupabaseConfig(),
+  });
+});
+
+router.post('/supabase', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  await writeAuditLog({
+    actorUserId: user.id,
+    actorEmail: user.email,
+    actorRole: user.roleKey,
+    action: 'USER_SUPABASE_LOGIN',
     entityType: 'user',
     entityId: user.id,
   });

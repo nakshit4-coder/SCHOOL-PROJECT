@@ -15,7 +15,15 @@ export function LoginPortal({
   initialRoleTab?: string;
   onBackHome: () => void;
 }) {
-  const { loginWithCredentials, loginWithGooglePopup, registerParentAccount, loading, pushToast } = useAuth();
+  const {
+    loginWithCredentials,
+    loginWithSupabaseCredentials,
+    loginWithGooglePopup,
+    registerParentAccount,
+    supabaseEnabled,
+    loading,
+    pushToast,
+  } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [roleTab, setRoleTab] = useState<string>(initialRoleTab);
 
@@ -260,6 +268,27 @@ export function LoginPortal({
               >
                 Continue with Google Workspace / Firebase Auth
               </button>
+
+              {supabaseEnabled && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    if (!email || !password) {
+                      pushToast('info', 'Enter your Supabase Auth email and password above first.');
+                      return;
+                    }
+                    try {
+                      await loginWithSupabaseCredentials(email, password);
+                    } catch (err) {
+                      pushToast('error', err instanceof Error ? err.message : 'Supabase sign-in failed.');
+                    }
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 py-2.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                >
+                  Sign In with Supabase Auth
+                </button>
+              )}
             </div>
           )}
 

@@ -1,6 +1,11 @@
 import type { Request, Response, NextFunction } from 'express';
 import { eq } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
+import {
+  isLikelySupabaseIssuer,
+  isSupabaseAuthEnabled,
+  verifySupabaseAccessToken,
+} from '../lib/supabase-admin.ts';
 import { db } from '../db/index.ts';
 import { employees, parents, parentStudents, roles, students, teacherClassAssignments, users } from '../db/schema.ts';
 import { verifySessionToken } from './security.ts';
@@ -147,25 +152,42 @@ export const requireAuth = async (
       const rows = await db.select().from(users).where(eq(users.id, payload.userId)).limit(1);
       dbUser = rows[0];
     } else {
-      const decoded = await adminAuth.verifyIdToken(token);
-      const email = (decoded.email || '').toLowerCase().trim();
-      const byUid = await db.select().from(users).where(eq(users.uid, decoded.uid)).limit(1);
+      let extUid = '';
+      let extEmail = '';
+      let extName = '';
+
+      if (
+        isSupabaseAuthEnabled() &&
+        (req.headers['x-auth-provider'] === 'supabase' || isLikelySupabaseIssuer(token))
+      ) {
+        const verifiedSb = await verifySupabaseAccessToken(token);
+        extUid = verifiedSb.uid;
+        extEmail = verifiedSb.email;
+        extName = verifiedSb.fullName;
+      } else {
+        const decoded = await adminAuth.verifyIdToken(token);
+        extUid = decoded.uid;
+        extEmail = (decoded.email || '').toLowerCase().trim();
+        extName = decoded.name || '';
+      }
+
+      const byUid = await db.select().from(users).where(eq(users.uid, extUid)).limit(1);
       dbUser = byUid[0];
 
-      if (!dbUser && email) {
-        const byEmail = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      if (!dbUser && extEmail) {
+        const byEmail = await db.select().from(users).where(eq(users.email, extEmail)).limit(1);
         if (byEmail[0]) {
           const updated = await db
             .update(users)
-            .set({ uid: decoded.uid, lastLoginAt: new Date() })
+            .set({ uid: extUid, lastLoginAt: new Date() })
             .where(eq(users.id, byEmail[0].id))
             .returning();
           dbUser = updated[0];
         }
       }
 
-      if (!dbUser && email) {
-        // First-time Google sign-in: default to parent unless no super_admin exists yet
+      if (!dbUser && extEmail) {
+        // First-time external sign-in: default strictly to parent unless no super_admin exists yet
         const existingAdmins = await db
           .select({ id: users.id })
           .from(users)
@@ -178,16 +200,16 @@ export const requireAuth = async (
           .insert(users)
           .values({
             schoolId,
-            uid: decoded.uid,
-            email,
-            fullName: decoded.name || email.split('@')[0] || 'User',
+            uid: extUid,
+            email: extEmail,
+            fullName: extName || extEmail.split('@')[0] || 'User',
             roleKey: assignedRole,
             isActive: true,
             lastLoginAt: new Date(),
           })
           .onConflictDoUpdate({
             target: users.email,
-            set: { uid: decoded.uid, lastLoginAt: new Date() },
+            set: { uid: extUid, lastLoginAt: new Date() },
           })
           .returning();
         dbUser = inserted[0];

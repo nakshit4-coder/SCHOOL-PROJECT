@@ -6,6 +6,9 @@ Refer to `.env.example` (never commit secrets):
 - `SQL_HOST`, `SQL_DB_NAME`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` — Cloud SQL PostgreSQL connection credentials.
 - `SESSION_SECRET` — Strong random secret for signing `ris.*` session tokens in production.
 - `VITE_GOOGLE_MAPS_API_KEY` — Google Maps JavaScript API key (`@vis.gl/react-google-maps`).
+- Optional Supabase Auth & Connection Support (configure via AI Studio Secrets):
+  - `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (server-only), `SUPABASE_JWKS_URL`
+  - `DATABASE_URL` (optional PostgreSQL connection string fallback when `SQL_HOST` is unset)
 - Optional Integrations (gracefully show unconfigured status when omitted):
   - `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` (Email notifications & password resets)
   - `SMS_PROVIDER_URL`, `SMS_PROVIDER_KEY` (SMS gateway)

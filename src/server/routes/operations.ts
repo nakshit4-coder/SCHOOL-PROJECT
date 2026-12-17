@@ -816,6 +816,19 @@ router.get(
             ? 'Configured'
             : 'Not Configured (Set WHATSAPP_API_URL, WHATSAPP_ACCESS_TOKEN)',
         },
+        {
+          id: 'supabase_auth',
+          name: 'Supabase Auth (JWKS + Service Role)',
+          configured: Boolean(
+            process.env['SUPABASE_URL'] &&
+              process.env['SUPABASE_PUBLISHABLE_KEY'] &&
+              process.env['SUPABASE_SECRET_KEY'] &&
+              process.env['SUPABASE_JWKS_URL']
+          ),
+          status: process.env['SUPABASE_URL'] && process.env['SUPABASE_JWKS_URL']
+            ? 'Configured'
+            : 'Not Configured (Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, SUPABASE_JWKS_URL)',
+        },
       ],
     });
   }

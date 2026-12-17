@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { authFetch, logOut, setSessionToken, signInWithGoogle } from '../lib/firebase';
+import { fetchAuthProviders, getSupabaseBrowserClient } from '../lib/supabase';
 import type { AuthUser, SchoolMeta } from '../types/erp';
 
 export interface ToastMessage {
@@ -13,8 +14,10 @@ interface AuthContextValue {
   school: SchoolMeta | null;
   loading: boolean;
   darkMode: boolean;
+  supabaseEnabled: boolean;
   toggleDarkMode: () => void;
   loginWithCredentials: (email: string, password: string) => Promise<void>;
+  loginWithSupabaseCredentials: (email: string, password: string) => Promise<void>;
   loginWithGooglePopup: () => Promise<void>;
   registerParentAccount: (payload: {
     fullName: string;
@@ -36,11 +39,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [school, setSchool] = useState<SchoolMeta | null>(null);
   const [loading, setLoading] = useState(false);
+  const [supabaseEnabled, setSupabaseEnabled] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem('ris_theme') === 'dark';
   });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  useEffect(() => {
+    fetchAuthProviders()
+      .then((p) => setSupabaseEnabled(Boolean(p.supabase?.enabled)))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -95,6 +105,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(data.user);
         await refreshProfile();
         pushToast('success', `Welcome back, ${data.user.fullName}`);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [pushToast, refreshProfile]
+  );
+
+  const loginWithSupabaseCredentials = useCallback(
+    async (email: string, password: string) => {
+      setLoading(true);
+      try {
+        const sb = await getSupabaseBrowserClient();
+        if (!sb) {
+          throw new Error('Supabase Auth is not configured in server secrets yet.');
+        }
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error || !data.session?.access_token) {
+          throw new Error(error?.message || 'Supabase sign-in failed.');
+        }
+        setSessionToken(data.session.access_token);
+        const res = await authFetch('/api/auth/supabase', {
+          method: 'POST',
+          headers: { 'x-auth-provider': 'supabase' },
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setSessionToken(null);
+          throw new Error(json.error || 'Supabase authentication denied.');
+        }
+        setUser(json.user);
+        await refreshProfile();
+        pushToast('success', `Signed in via Supabase as ${json.user.fullName}`);
       } finally {
         setLoading(false);
       }
@@ -165,8 +207,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         school,
         loading,
         darkMode,
+        supabaseEnabled,
         toggleDarkMode,
         loginWithCredentials,
+        loginWithSupabaseCredentials,
         loginWithGooglePopup,
         registerParentAccount,
         refreshProfile,

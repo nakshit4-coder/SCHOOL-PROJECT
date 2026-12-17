@@ -6,6 +6,8 @@ All endpoints are mounted under `/api` in `server.ts`. Protected routes require 
 - `GET /api/health` — Service health probe.
 - `POST /api/auth/login` — Email/password login returning `ris.*` session token and role permissions.
 - `POST /api/auth/google` — Validates Firebase Auth ID token and provisions/syncs user session.
+- `GET /api/auth/providers` — Returns enabled auth providers (`firebase`, public `supabase` URL & publishable key).
+- `POST /api/auth/supabase` — Validates Supabase Auth JWT via `SUPABASE_JWKS_URL` and provisions/syncs user session.
 - `POST /api/auth/register-parent` — Self-service parent account creation (returns `parent` role permissions).
 - `GET /api/auth/me` — Current authenticated user profile and school UPI metadata.
 - `PATCH /api/auth/profile` & `POST /api/auth/change-password` — Profile, MFA preference, and password updates.

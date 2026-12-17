@@ -861,5 +861,14 @@ describe('Royal International School ERP — HTTP API, RBAC & DB Integration Tes
       token: testParentToken,
     });
     expect(readRes.status).toBe(200);
+
+    const providersRes = await api('/api/auth/providers');
+    expect(providersRes.status).toBe(200);
+    const providersJson = (await providersRes.json()) as {
+      firebase: boolean;
+      supabase: { enabled: boolean; url: string; publishableKey: string };
+    };
+    expect(providersJson.firebase).toBe(true);
+    expect('secretKey' in providersJson.supabase).toBe(false);
   });
 });
