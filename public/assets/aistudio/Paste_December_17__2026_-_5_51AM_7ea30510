@@ -1,0 +1,1033 @@
+# ROYAL INTERNATIONAL SCHOOL — COMPLETE DIGITAL INFRASTRUCTURE & SCHOOL ERP
+
+## 1. Role and objective
+
+Act as a senior full-stack software architect, UI/UX designer, database architect, cybersecurity engineer, QA engineer and IoT integration specialist.
+
+Build a complete, professional, scalable, secure and production-oriented School ERP and digital infrastructure platform for Royal International School.
+
+This is NOT a simple school website, static dashboard, UI prototype or demonstration project. It is a fully integrated school management system with functional frontend, backend, database, authentication, role-based authorization, financial workflows and RFID hardware integration.
+
+Use the attached project scope document as the primary source of functional requirements. Do not omit any agreed module.
+
+If an existing codebase is available, inspect its architecture before making changes. Preserve working functionality and existing data. Do not unnecessarily rebuild or delete existing components.
+
+## 2. Technology stack
+
+Use the following preferred technology stack wherever supported by the development environment:
+
+- Frontend: React or Next.js with TypeScript
+- Styling: Tailwind CSS
+- UI components: shadcn/ui
+- Icons: Lucide React
+- Backend: Node.js with secure server-side APIs
+- Database: PostgreSQL with Supabase or an equivalent relational database
+- Authentication: Secure authentication with role-based access control
+- Storage: Private cloud storage for sensitive documents
+- Charts: Recharts
+- Forms: React Hook Form and Zod validation
+- PDF generation: Suitable server-side PDF generation library
+- Excel export: ExcelJS or equivalent
+- Hardware communication: Secure HTTPS REST APIs
+- Hardware controller: ESP32 with compatible RFID reader/writer
+- Deployment: Environment-based production configuration
+
+Use a modular monolith architecture with reusable components and clearly separated business logic.
+
+If a preferred technology is unsupported, explain the limitation and select a compatible alternative without compromising security or functionality.
+
+Never expose database credentials, API secrets or administrative keys in frontend code.
+
+## 3. Design and user experience
+
+Create a premium, modern, professional school management platform.
+
+Design requirements:
+
+- Clean educational and enterprise-style interface
+- Royal navy blue, white and subtle gold branding
+- Professional typography
+- Responsive desktop, tablet and mobile layouts
+- Collapsible dashboard sidebar
+- Top navigation bar with profile and notifications
+- Breadcrumb navigation
+- Light and dark mode
+- Modern dashboard cards
+- Interactive charts
+- Searchable and filterable tables
+- Pagination
+- Loading skeletons
+- Empty states
+- Error states
+- Confirmation dialogs
+- Toast notifications
+- Accessible forms
+- Consistent spacing and visual hierarchy
+- Smooth, subtle animations
+
+Avoid excessive gradients, unnecessary animations, generic AI-generated layouts and decorative elements that reduce usability.
+
+Use reusable design components throughout the platform.
+
+## 4. Public school website
+
+Create a complete public-facing website for Royal International School.
+
+Include:
+
+- Home page
+- About the school
+- Vision and mission
+- Principal's message
+- Management and faculty
+- Academic programmes
+- Classes and curriculum
+- Infrastructure and facilities
+- Laboratories
+- Library
+- Sports and extracurricular activities
+- Photo gallery
+- Events and celebrations
+- Announcements and news
+- Admission information
+- Online admission enquiry
+- Online admission application
+- Contact page
+- Google Maps integration
+- Important downloads
+- Parent login
+- Student login
+- Staff login
+
+Build a functional content management system allowing authorized administrators to update website content, banners, gallery images, faculty profiles, announcements, events, downloadable documents and admission information without modifying source code.
+
+Do not invent official school addresses, contact details, affiliations or achievements. Make these configurable through the administration portal.
+
+## 5. Authentication and role-based access control
+
+Implement eight user roles:
+
+1. Super Administrator
+2. School Administrator
+3. Principal
+4. Accountant
+5. Teacher
+6. Parent
+7. Student
+8. Employee
+
+Each role must have its own dashboard, navigation, permissions and authorized functionality.
+
+Implement:
+
+- Secure login and logout
+- Password reset
+- Session management
+- Protected routes
+- Backend permission validation
+- Account activation and deactivation
+- User profile management
+- Password change
+- Configurable role permissions
+- Audit logs
+- Administrative multi-factor authentication where supported
+
+Do not rely solely on frontend role checks.
+
+Parents must only access their linked children.
+
+Teachers must only access authorized classes, subjects and student records.
+
+Students must only access their own private information and authorized class resources.
+
+Accountants must only access authorized financial and relevant student information.
+
+Prevent unauthorized cross-user access through direct API requests or modified URLs.
+
+## 6. Central administration portal
+
+Create a comprehensive administration dashboard displaying real database statistics:
+
+- Total students
+- Total teachers
+- Total employees
+- Class-wise student distribution
+- Daily attendance
+- Present and absent students
+- New admissions
+- Pending applications
+- Total fees collected
+- Outstanding fees
+- Pending payment verifications
+- Upcoming events
+- Recent activities
+- School performance summaries
+
+Implement student management with:
+
+- Student registration
+- Automatic unique admission number generation
+- Student profile and photograph
+- Class and section assignment
+- Parent and guardian details
+- Emergency contacts
+- Academic history
+- Previous school records
+- Document uploads
+- Student search and filters
+- Student promotion
+- Transfers and withdrawals
+- Student status management
+- RFID card assignment
+- Student history
+
+Implement admission management with:
+
+- Online enquiries
+- Online applications
+- Document verification
+- Application status tracking
+- Approval and rejection
+- Admission reports
+- Automatic student record creation after approval
+
+## 7. Principal and school management portal
+
+Create a separate management dashboard containing:
+
+- School operational overview
+- Student attendance
+- Teacher attendance
+- Employee activity
+- Academic performance
+- Class-wise performance reports
+- Examination results
+- Admission statistics
+- Fee collection summaries
+- Outstanding fee reports
+- Teacher performance
+- Administrative approvals
+- Announcements
+- Daily, monthly and yearly reports
+
+Provide permission-controlled access without unnecessarily granting unrestricted administrative privileges.
+
+## 8. Accounting and fee management system
+
+Treat this module as a critical financial system.
+
+### Fee structure
+
+Allow accountants and administrators to create configurable fee components such as:
+
+- Tuition fee
+- Admission fee
+- Annual fee
+- Transport fee
+- Smart class fee
+- Examination fee
+- Other custom fee components
+
+Support:
+
+- Class-specific fee structures
+- Student-specific fee structures
+- Monthly, quarterly, half-yearly and annual fees
+- Academic-year-specific fee structures
+- Configurable due dates
+- Partial payments
+- Installments
+- Discounts
+- Concessions
+- Sibling discounts
+- Late fees
+- Outstanding balances
+- Previous-year balance carry-forward
+
+Track each fee component independently.
+
+### Online UPI payment workflow
+
+Implement the following exact workflow:
+
+1. Administrator uploads the school's official UPI QR code or configures payment links.
+2. Parent opens the fee dashboard.
+3. Parent views outstanding fee components.
+4. Parent selects the amount to pay.
+5. Parent completes payment using an external UPI application.
+6. Parent submits payment screenshot, UPI reference number, transaction date and amount.
+7. Payment enters Pending Verification status.
+8. Accountant reviews the submission against available transaction records.
+9. Accountant approves or rejects the payment.
+10. Approved payment updates the student fee ledger.
+11. The system generates a unique fee receipt.
+12. Parent receives a notification.
+
+Never automatically approve a payment based solely on an uploaded screenshot.
+
+Prevent duplicate transaction references and duplicate financial credits.
+
+Support payment statuses:
+
+- Pending verification
+- Approved
+- Rejected
+- Partially paid
+- Paid
+- Overdue
+- Refunded
+
+Require a rejection reason.
+
+### Accountant dashboard
+
+Display:
+
+- Total fees generated
+- Total fees collected
+- Outstanding fees
+- Today's collection
+- Weekly collection
+- Monthly collection
+- Annual collection
+- Pending verification
+- Rejected payments
+- Discounts
+- Refunds
+- Payment method breakdown
+- Recent transactions
+
+### Offline payments
+
+Support:
+
+- Cash
+- UPI
+- Cheque
+- Other configurable payment methods
+
+For cheque payments, track cheque number, bank information, submission date, clearance status and bounced cheques.
+
+Only treat cleared cheques as settled payments.
+
+### Receipt generation
+
+Generate professional school-branded PDF receipts containing:
+
+- School name and logo
+- Unique receipt number
+- Student name
+- Admission number
+- Class and section
+- Parent information
+- Academic session
+- Payment date
+- Fee component breakdown
+- Previous balance
+- Amount paid
+- Remaining balance
+- Payment method
+- Transaction reference
+- Verification details
+
+Support printing, downloading, receipt history, controlled corrections and cancellation with audit records.
+
+### Refund management
+
+Implement refund requests, approval workflow, refund reasons, refund amounts, dates, balance adjustments and refund history.
+
+### Financial reconciliation
+
+Implement:
+
+- Bank statement CSV import
+- UPI reference matching
+- Matched and unmatched transactions
+- Duplicate transaction detection
+- Investigation status
+- Daily reconciliation reports
+- Reconciliation history
+
+Do not claim live bank integration unless a real supported bank API is configured.
+
+### Financial integrity
+
+Use database transactions, idempotency controls, decimal or integer-paise monetary calculations, unique constraints and immutable financial transaction history.
+
+Never silently delete approved financial transactions. Use controlled reversals and corrections.
+
+The scope is school fee accounting and financial collection management. Do not represent it as a complete general-ledger accounting system unless that functionality is separately implemented.
+
+## 9. Financial reports and analytics
+
+Implement functional reports for:
+
+- Daily fee collection
+- Day-end closing
+- Weekly collection
+- Monthly collection
+- Annual collection
+- Academic-year collection
+- Custom date range
+- Class-wise outstanding fees
+- Section-wise outstanding fees
+- Student-wise outstanding fees
+- Fee-component-wise outstanding fees
+- Overdue fees
+- Defaulter lists
+- Installment reports
+- Cash collection
+- UPI collection
+- Cheque collection
+- Discounts and concessions
+- Refunds
+- Expected revenue versus actual collection
+- Payment verification activity
+- Duplicate transactions
+- Financial reconciliation
+
+All reports must use real database records and support appropriate filters, automatic totals, Excel export, PDF export and printing.
+
+## 10. RFID attendance management system
+
+Build an RFID attendance software platform supporting two custom ESP32-based RFID reader/writer devices.
+
+### RFID card management
+
+Implement:
+
+- RFID card registration
+- Unique card identifier
+- Student-to-card mapping
+- Card activation
+- Card deactivation
+- Lost card replacement
+- Card reassignment
+- Card assignment history
+- Authorized card enrolment and writing workflows
+
+Store sensitive student information on the server rather than directly on RFID cards.
+
+### Attendance workflow
+
+When a student taps an assigned RFID card:
+
+1. The device reads the card identifier.
+2. The device sends an authenticated attendance event to the backend.
+3. The server validates the device and event.
+4. The server identifies the linked student.
+5. The server checks for duplicate events.
+6. The attendance record is created.
+7. The dashboard is updated.
+8. The attendance information becomes available to authorized teachers and parents.
+
+Implement:
+
+- Entry and exit records
+- Daily attendance
+- Late arrivals
+- Absent lists
+- Class-wise attendance
+- Attendance history
+- Monthly attendance
+- Attendance percentage
+- Manual attendance correction
+- Correction audit logs
+- Attendance reports
+- Attendance notifications
+
+### Hardware management
+
+Create a device management dashboard containing:
+
+- Device ID
+- Device name
+- Device location
+- Online or offline status
+- Last heartbeat
+- Last successful scan
+- Firmware version
+- Device activity logs
+- Error logs
+- Synchronization status
+
+Implement secure device registration, authentication, revocation and credential rotation.
+
+Support duplicate-tap prevention, timestamp validation, unique event identifiers and offline event synchronization.
+
+Make entry and exit direction configurable by device or approved operating mode.
+
+Create documented APIs such as:
+
+- POST /api/rfid/devices/register
+- POST /api/rfid/devices/heartbeat
+- POST /api/rfid/attendance
+- POST /api/rfid/attendance/batch
+- GET /api/rfid/devices/status
+
+Device registration must require administrative authorization.
+
+Provide a separate development-only RFID simulator to test attendance without physical hardware.
+
+Generate example ESP32 firmware, hardware communication documentation and configuration instructions separately.
+
+Do not claim physical hardware compatibility or successful hardware testing until actual devices are connected and tested.
+
+## 11. Teacher portal
+
+Create a teacher dashboard containing:
+
+- Assigned classes
+- Assigned subjects
+- Daily timetable
+- Attendance overview
+- Pending homework
+- Announcements
+- Student performance
+
+Implement:
+
+- Class-wise manual attendance
+- RFID attendance access
+- Attendance correction requests
+- Attendance history
+- Homework creation
+- Assignment creation
+- Study material uploads
+- Submission deadlines
+- Student submissions where enabled
+- Feedback
+- Incomplete assignment tracking
+- Marks entry
+- Academic performance records
+- Class announcements
+
+Teachers must only access authorized classes and subjects.
+
+## 12. Parent portal
+
+Allow multiple children to be linked to a single parent account.
+
+Include:
+
+- Child selection
+- Student profile
+- Class and section
+- Daily attendance
+- RFID entry and exit records
+- Monthly attendance
+- Examination results
+- Academic performance
+- Homework
+- Assignments
+- Study materials
+- Timetable
+- School announcements
+- Event notifications
+- Fee structure
+- Outstanding balances
+- UPI payment submission
+- Payment verification status
+- Payment history
+- Receipt downloads
+- Important documents
+- Parent-school communication
+
+Provide a mobile-first experience for parents.
+
+## 13. Student portal
+
+Include:
+
+- Student profile
+- Class and section
+- Timetable
+- Homework
+- Assignments
+- Study materials
+- Assignment submission
+- Examination schedules
+- Published results
+- Attendance history
+- Announcements
+- Important notices
+- Downloadable academic documents
+
+## 14. Employee and HR management
+
+Implement:
+
+- Employee registration
+- Employee profiles
+- Department management
+- Designation management
+- Employment information
+- Contact information
+- Employee documents
+- Employment status
+- Employee attendance
+- Late arrivals
+- Monthly attendance reports
+- Leave applications
+- Leave approval and rejection
+- Leave balance
+- Leave history
+- Task assignment
+- Task deadlines
+- Department-wise tasks
+- Task progress
+- Task attachments
+- Employee activity reports
+
+Do not introduce payroll commitments unless separately approved.
+
+## 15. Examination and result management
+
+Implement:
+
+- Examination creation
+- Examination scheduling
+- Academic sessions
+- Class-wise examinations
+- Subject management
+- Maximum marks
+- Obtained marks
+- Marks validation
+- Configurable grading system
+- Percentage calculation
+- Result generation
+- Report card generation
+- Examination history
+- Class performance reports
+- Student performance comparison
+- Result publication controls
+- Parent and student result access
+
+Support downloadable and printable school-branded PDF report cards.
+
+Keep unpublished results inaccessible to students and parents.
+
+## 16. Timetable and scheduling system
+
+Implement:
+
+- Class-wise timetables
+- Teacher-wise timetables
+- Subject management
+- Room management
+- Working days
+- Period configuration
+- Break periods
+- Teacher availability
+- Manual timetable creation
+- Timetable editing
+- Conflict detection
+- Printable timetables
+
+Also implement automatic timetable generation using constraints:
+
+- No teacher can teach two classes simultaneously.
+- No class can have two subjects simultaneously.
+- No room can be assigned to conflicting classes.
+- Respect teacher availability.
+- Respect required subject periods.
+- Respect working days and break periods.
+
+Use a suitable constraint-solving algorithm.
+
+If no valid timetable exists, display the conflicting constraints rather than generating an invalid schedule.
+
+## 17. Transport management
+
+Implement:
+
+- Vehicle registration
+- Vehicle information
+- Driver information
+- Route creation
+- Route stops
+- Student route assignment
+- Transport fee configuration
+- Route-wise student lists
+- Vehicle document management
+- Transport reports
+
+Provide an integration interface for GPS tracking, but enable real-time tracking only when compatible hardware or a supported GPS service is configured.
+
+## 18. Document and certificate management
+
+Implement configurable templates for:
+
+- Bonafide certificate
+- Transfer certificate
+- Character certificate
+- Fee receipt
+- Admission documents
+- Student identity records
+- Employee documents
+- Academic report cards
+
+Support:
+
+- Automatic student information insertion
+- Unique document numbering
+- Authorized approvals
+- PDF generation
+- Downloading
+- Printing
+- Document history
+
+Store sensitive documents privately and use authorized, time-limited download access where supported.
+
+## 19. Notification and communication system
+
+Implement:
+
+- In-app notifications
+- Unread notification count
+- Read and unread status
+- School-wide announcements
+- Class-specific announcements
+- Role-specific notifications
+- Homework reminders
+- Examination reminders
+- Fee reminders
+- Payment approval and rejection notifications
+- Attendance notifications
+- Event announcements
+
+Create integration adapters for:
+
+- Email
+- SMS
+- WhatsApp
+
+External notifications must only be enabled after real provider credentials and configuration are supplied.
+
+Never simulate successful external message delivery.
+
+## 20. Advanced reporting and analytics
+
+Create interactive dashboards and reports for:
+
+- Student strength
+- Class-wise distribution
+- Admission trends
+- Attendance trends
+- Academic performance
+- Student transfers
+- Student withdrawals
+- Teacher attendance
+- Teacher workload
+- Employee attendance
+- Leave records
+- Task completion
+- Department activity
+- Financial summaries
+- Operational performance
+
+Use real database queries, meaningful charts, date filters, academic-session filters and permission-controlled exports.
+
+## 21. Database architecture
+
+Design a normalized relational database with appropriate primary keys, foreign keys, unique constraints, indexes and relationships.
+
+Include entities for:
+
+- Schools
+- Users
+- Roles
+- Permissions
+- User roles
+- Academic years
+- Classes
+- Sections
+- Subjects
+- Students
+- Parents
+- Parent-student relationships
+- Teachers
+- Employees
+- Departments
+- Admissions
+- Admission enquiries
+- Student documents
+- Teacher-class assignments
+- Attendance records
+- RFID cards
+- RFID devices
+- RFID events
+- Fee components
+- Fee structures
+- Student fee assignments
+- Fee invoices
+- Installments
+- Payment submissions
+- Payments
+- Payment allocations
+- Financial ledger
+- Receipts
+- Refunds
+- Discounts
+- Bank statements
+- Reconciliation records
+- Examinations
+- Examination schedules
+- Marks
+- Results
+- Homework
+- Assignments
+- Submissions
+- Study materials
+- Timetables
+- Rooms
+- Periods
+- Vehicles
+- Drivers
+- Transport routes
+- Route stops
+- Student transport assignments
+- Leave requests
+- Employee tasks
+- Notifications
+- Announcements
+- Events
+- Gallery
+- Website content
+- Document templates
+- Generated documents
+- Audit logs
+- School settings
+
+Add additional tables where required.
+
+Create database migrations and seed scripts.
+
+Keep school identity, branding and academic configuration separate from application code to support future expansion.
+
+Design for future multi-school support, but prioritize secure single-school deployment. Do not enable shared multi-tenant production operation until tenant isolation has been implemented and tested.
+
+## 22. Security and privacy
+
+Apply security throughout the project.
+
+Implement:
+
+- Backend authorization
+- Secure authentication
+- Password hashing where applicable
+- Input validation
+- SQL injection prevention
+- XSS prevention
+- CSRF protection where applicable
+- API rate limiting
+- Secure file uploads
+- Private document storage
+- File type and size validation
+- Secure session management
+- HTTPS-ready deployment
+- Environment variables
+- Financial audit logs
+- Administrative activity logs
+- Database backups
+- Recovery procedures
+- Device authentication
+- Sensitive data protection
+
+The system handles children's personal information. Apply data minimization, appropriate parental authorization, configurable retention policies and restricted access.
+
+Do not expose private student records through public storage URLs.
+
+Do not use real children's information in development or demonstration data.
+
+## 23. Functional implementation rules
+
+Every visible button, form, table, filter, search box and navigation item must work.
+
+Do not create:
+
+- Non-functional buttons
+- Placeholder dashboards presented as completed modules
+- Hardcoded financial statistics
+- Fake API responses presented as real integrations
+- Fake authentication
+- Frontend-only authorization
+- Insecure public document storage
+- Unimplemented workflows marked as complete
+
+All completed CRUD operations must persist to the database.
+
+All dashboards must update from actual records.
+
+Include loading, success, validation, error and empty states.
+
+Use realistic fictional seed data only for development and clearly distinguish demo mode from production mode.
+
+If a module cannot be implemented in the current environment, explicitly identify it as incomplete and document the remaining steps.
+
+## 24. Testing and quality assurance
+
+Create tests covering:
+
+- Authentication
+- Role-based permissions
+- Student registration
+- Parent-child linking
+- Admission approval
+- Fee calculation
+- Partial payments
+- Duplicate payment prevention
+- Payment approval and rejection
+- Refunds
+- Receipt generation
+- Bank reconciliation
+- RFID event validation
+- Duplicate RFID taps
+- Offline synchronization
+- Attendance calculations
+- Marks and grade calculation
+- Result publication
+- Timetable conflicts
+- File access permissions
+- Cross-user access prevention
+- Database consistency
+
+Include unit tests, integration tests and end-to-end tests where supported.
+
+Check responsive layouts and accessibility.
+
+Do not claim a test has passed unless it has actually been executed successfully.
+
+## 25. Development phases
+
+Develop the project incrementally.
+
+### Phase 1 — Website and core infrastructure
+
+- Project architecture
+- Database schema
+- Authentication
+- Role-based permissions
+- Public website
+- CMS
+- Administration dashboard
+- School settings
+
+### Phase 2 — Student and academic management
+
+- Student management
+- Admission management
+- Classes and sections
+- Subjects
+- Teacher portal
+- Parent portal
+- Student portal
+- Manual attendance
+
+### Phase 3 — Accounting
+
+- Fee structures
+- Student fee assignments
+- Installments
+- Payment submissions
+- Accountant verification
+- Offline payments
+- Receipts
+- Refunds
+- Reconciliation
+- Financial reports
+
+### Phase 4 — RFID integration
+
+- RFID card management
+- Device management
+- Secure device APIs
+- Attendance processing
+- Offline synchronization
+- RFID simulator
+- Example ESP32 firmware
+- Hardware integration documentation
+
+### Phase 5 — Additional modules
+
+- Examinations and results
+- Timetable and scheduling
+- HR and employee management
+- Transport management
+- Certificates
+- Notifications
+- Advanced analytics
+
+### Phase 6 — Testing and deployment
+
+- Functional testing
+- Permission testing
+- Financial workflow testing
+- Hardware integration testing
+- Database validation
+- Performance optimization
+- Production deployment configuration
+- Technical documentation
+- Handover
+
+## 26. Documentation and deliverables
+
+Maintain the following files:
+
+- README.md
+- ARCHITECTURE.md
+- DATABASE_SCHEMA.md
+- API_DOCUMENTATION.md
+- SECURITY.md
+- RFID_INTEGRATION.md
+- DEPLOYMENT.md
+- TESTING.md
+- PROJECT_PROGRESS.md
+- .env.example
+
+PROJECT_PROGRESS.md must track every requirement using these statuses:
+
+- Not started
+- In progress
+- Implemented
+- Tested
+- Blocked
+
+Document all external credentials, hardware requirements, configuration dependencies and production limitations.
+
+Provide setup instructions for local development and production deployment.
+
+## 27. Execution instructions
+
+Before implementation:
+
+1. Inspect the existing project, if any.
+2. Identify the supported development environment.
+3. Create the architecture and implementation plan.
+4. Design the database schema.
+5. Establish the reusable UI design system.
+6. Identify external service and hardware dependencies.
+
+Then immediately begin implementing Phase 1.
+
+Do not stop after providing an explanation or development plan. Generate the actual application files and functional implementation.
+
+Prioritize a working end-to-end system over creating all screens simultaneously.
+
+After each phase:
+
+- Run available tests.
+- Fix errors.
+- Verify database persistence.
+- Verify role permissions.
+- Update PROJECT_PROGRESS.md.
+- Report completed and incomplete requirements.
+- Identify any manual configuration needed.
+
+Preserve all working functionality when implementing subsequent phases.
+
+Do not reduce the project scope merely to make the initial preview look complete.
+
+Build this as a professional software product suitable for eventual real-world school deployment, subject to successful testing, security review and client acceptance.
+
+Begin implementation now.

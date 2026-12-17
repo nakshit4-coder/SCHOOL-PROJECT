@@ -1,0 +1,6 @@
+{
+  "name": "Royal International School — ERP & Digital Infrastructure",
+  "description": "Unified public school website, 8-role School ERP, fee accounting with UPI verification, and ESP32 RFID attendance management platform for Royal International School.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
