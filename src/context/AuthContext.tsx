@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { authFetch, logOut, setSessionToken, signInWithGoogle } from '../lib/firebase';
+import { authFetch, logOut, resolveApiUrl, setSessionToken, signInWithGoogle } from '../lib/firebase';
 import { fetchAuthProviders, getSupabaseBrowserClient } from '../lib/supabase';
 import type { AuthUser, SchoolMeta } from '../types/erp';
 
@@ -92,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (email: string, password: string) => {
       setLoading(true);
       try {
-        const res = await fetch('/api/auth/login', {
+        const res = await fetch(resolveApiUrl('/api/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password }),
@@ -173,7 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }) => {
       setLoading(true);
       try {
-        const res = await fetch('/api/auth/register-parent', {
+        const res = await fetch(resolveApiUrl('/api/auth/register-parent'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),

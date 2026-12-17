@@ -430,13 +430,19 @@ export function ErpShell({ onVisitPublicSite }: { onVisitPublicSite: () => void 
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs font-medium">
+            <label className="flex items-start gap-2 text-xs font-medium">
               <input
                 type="checkbox"
                 checked={profileForm.mfaEnabled}
                 onChange={(e) => setProfileForm({ ...profileForm, mfaEnabled: e.target.checked })}
+                className="mt-0.5"
               />
-              Enable Two-Step Verification Flag (Account Security Preference)
+              <span>
+                Account 2FA Preference Flag{' '}
+                <span className="font-normal text-slate-500">
+                  (Preference stored only — email/password login currently uses single-factor authentication; TOTP verification not enforced yet)
+                </span>
+              </span>
             </label>
             <button
               type="submit"

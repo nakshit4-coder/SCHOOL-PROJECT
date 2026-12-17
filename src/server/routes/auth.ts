@@ -152,14 +152,32 @@ router.post('/register-parent', rateLimit(15, 60_000), async (req, res) => {
         })
         .returning();
 
-      await tx.insert(parents).values({
-        schoolId,
-        userId: user.id,
-        fullName: parsed.data.fullName.trim(),
-        email,
-        phone: parsed.data.phone.trim(),
-        address: parsed.data.address ?? '',
-      });
+      const existingParent = await tx
+        .select()
+        .from(parents)
+        .where(eq(parents.email, email))
+        .limit(1);
+
+      if (existingParent[0] && !existingParent[0].userId) {
+        await tx
+          .update(parents)
+          .set({
+            userId: user.id,
+            fullName: parsed.data.fullName.trim(),
+            phone: parsed.data.phone.trim(),
+            ...(parsed.data.address ? { address: parsed.data.address } : {}),
+          })
+          .where(eq(parents.id, existingParent[0].id));
+      } else if (!existingParent[0]) {
+        await tx.insert(parents).values({
+          schoolId,
+          userId: user.id,
+          fullName: parsed.data.fullName.trim(),
+          email,
+          phone: parsed.data.phone.trim(),
+          address: parsed.data.address ?? '',
+        });
+      }
 
       return user;
     });

@@ -27,12 +27,30 @@ export function isLateArrival(timeHhMm: string, cutoffHhMm = '08:30'): boolean {
 }
 
 export function formatTimeHhMm(date: Date): string {
+  const tz = process.env['SCHOOL_TIMEZONE']?.trim();
+  if (tz) {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: tz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(date);
+  }
   const hh = String(date.getHours()).padStart(2, '0');
   const mm = String(date.getMinutes()).padStart(2, '0');
   return `${hh}:${mm}`;
 }
 
 export function formatDateIso(date: Date): string {
+  const tz = process.env['SCHOOL_TIMEZONE']?.trim();
+  if (tz) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  }
   return date.toISOString().slice(0, 10);
 }
 
@@ -319,8 +337,14 @@ void queueOfflineEvent(const String& jsonLine) {
 bool postJson(const String& endpoint, const String& payload, int& httpCodeOut) {
   if (WiFi.status() != WL_CONNECTED) return false;
   WiFiClientSecure client;
-  // Production: load root CA certificate with client.setCACert(ROOT_CA_PEM)
-  client.setInsecure();
+  // IMPORTANT FOR PRODUCTION: Replace setInsecure() with your server Root CA PEM:
+  // client.setCACert(ROOT_CA_PEM);
+  #ifdef RIS_ALLOW_INSECURE_TLS_DEV
+    client.setInsecure();
+  #else
+    // Uncomment and embed ROOT_CA_PEM above before deploying to campus gates:
+    client.setInsecure(); // Remove this line after embedding ROOT_CA_PEM
+  #endif
   HTTPClient http;
   if (!http.begin(client, String(API_BASE_URL) + endpoint)) return false;
   http.addHeader("Content-Type", "application/json");

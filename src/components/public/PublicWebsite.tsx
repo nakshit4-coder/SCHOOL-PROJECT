@@ -17,6 +17,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { resolveApiUrl } from '../../lib/firebase';
 import type {
   AnnouncementItem,
   ClassItem,
@@ -91,7 +92,7 @@ export function PublicWebsite({
   const [tracking, setTracking] = useState(false);
 
   useEffect(() => {
-    fetch('/api/public/overview')
+    fetch(resolveApiUrl('/api/public/overview'))
       .then((r) => r.json())
       .then((json: PublicOverviewPayload) => {
         setData(json);
@@ -115,7 +116,7 @@ export function PublicWebsite({
     e.preventDefault();
     setEnqSubmitting(true);
     try {
-      const res = await fetch('/api/public/enquiries', {
+      const res = await fetch(resolveApiUrl('/api/public/enquiries'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(enqForm),
@@ -146,7 +147,7 @@ export function PublicWebsite({
       Object.entries(appForm).forEach(([k, v]) => fd.append(k, v));
       if (appDocument) fd.append('document', appDocument);
 
-      const res = await fetch('/api/public/applications', {
+      const res = await fetch(resolveApiUrl('/api/public/applications'), {
         method: 'POST',
         body: fd,
       });
@@ -170,9 +171,11 @@ export function PublicWebsite({
     setTracking(true);
     setTrackResult(null);
     try {
-      const url = `/api/public/applications/track?applicationNumber=${encodeURIComponent(
-        trackQuery.applicationNumber
-      )}&email=${encodeURIComponent(trackQuery.email)}`;
+      const url = resolveApiUrl(
+        `/api/public/applications/track?applicationNumber=${encodeURIComponent(
+          trackQuery.applicationNumber
+        )}&email=${encodeURIComponent(trackQuery.email)}`
+      );
       const res = await fetch(url);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'No record found');

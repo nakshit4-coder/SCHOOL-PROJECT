@@ -22,6 +22,7 @@ import {
   students,
   studentTransportAssignments,
   transportRoutes,
+  users,
   vehicles,
 } from '../../db/schema.ts';
 import { calculateFeeSummary } from '../domain/accounting.ts';
@@ -159,13 +160,21 @@ router.post(
       const [{ total }] = await db.select({ total: count() }).from(employees);
       const employeeCode = `RIS-EMP-${String(Number(total) + 301)}`;
 
+      const normalizedEmail = parsed.data.email.toLowerCase().trim();
+      const [existingUser] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, normalizedEmail))
+        .limit(1);
+
       const [created] = await db
         .insert(employees)
         .values({
           schoolId: school.id,
+          userId: existingUser?.id ?? null,
           employeeCode,
           ...parsed.data,
-          email: parsed.data.email.toLowerCase().trim(),
+          email: normalizedEmail,
         })
         .returning();
       res.status(201).json({ employee: created });

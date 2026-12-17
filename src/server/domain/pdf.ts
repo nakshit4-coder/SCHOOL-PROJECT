@@ -1,6 +1,56 @@
-import PDFDocument from 'pdfkit';
-import ExcelJS from 'exceljs';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { formatPaiseToInr } from './accounting.ts';
+
+const NAVY = rgb(15 / 255, 35 / 255, 71 / 255);
+const GOLD = rgb(198 / 255, 146 / 255, 44 / 255);
+const CREAM = rgb(245 / 255, 235 / 255, 212 / 255);
+const WHITE = rgb(1, 1, 1);
+const DARK = rgb(15 / 255, 23 / 255, 42 / 255);
+const BODY_TEXT = rgb(30 / 255, 41 / 255, 59 / 255);
+const MUTED = rgb(100 / 255, 116 / 255, 139 / 255);
+const BORDER = rgb(203 / 255, 213 / 255, 225 / 255);
+const DANGER = rgb(252 / 255, 165 / 255, 165 / 255);
+
+// pdf-lib standard WinAnsi fonts cannot encode the Unicode Rupee symbol (U+20B9)
+function toPdfSafeText(input: string): string {
+  return String(input || '')
+    .replace(/₹/g, 'INR ')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[^\x20-\xFF]/g, ' ');
+}
+
+function pdfCurrency(paise: number): string {
+  return toPdfSafeText(formatPaiseToInr(paise));
+}
+
+function wrapText(text: string, maxCharsPerLine: number): string[] {
+  const safe = toPdfSafeText(text);
+  const paragraphs = safe.split(/\r?\n/);
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push('');
+      continue;
+    }
+    let current = '';
+    for (const w of words) {
+      if (!current) {
+        current = w;
+      } else if (current.length + 1 + w.length <= maxCharsPerLine) {
+        current += ` ${w}`;
+      } else {
+        lines.push(current);
+        current = w;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
 
 export async function generateFeeReceiptPdf(data: {
   schoolName: string;
@@ -24,105 +74,156 @@ export async function generateFeeReceiptPdf(data: {
   remainingBalancePaise: number;
   breakdown: Array<{ title: string; allocatedPaise: number }>;
 }): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 48 });
-    const chunks: Buffer[] = [];
-    doc.on('data', (c) => chunks.push(c));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]); // A4 portrait
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const H = 841.89;
+  const topY = (offsetFromTop: number) => H - offsetFromTop;
 
-    // Header
-    doc.rect(48, 44, 499, 74).fill('#0f2347');
-    doc.fillColor('#ffffff').fontSize(18).font('Helvetica-Bold').text(data.schoolName, 64, 58);
-    doc.fillColor('#f5ebd4').fontSize(9).font('Helvetica').text(data.schoolAddress, 64, 82);
-    doc.text(`Phone: ${data.schoolPhone}`, 64, 96);
-
-    doc.fillColor('#ffffff').fontSize(11).font('Helvetica-Bold').text('OFFICIAL FEE RECEIPT', 370, 62, {
-      align: 'right',
-      width: 160,
-    });
-    doc.fillColor('#f5ebd4').fontSize(9).font('Helvetica').text(data.receiptNumber, 370, 80, {
-      align: 'right',
-      width: 160,
-    });
-    if (data.receiptStatus === 'cancelled') {
-      doc.fillColor('#fca5a5').fontSize(10).font('Helvetica-Bold').text('CANCELLED', 370, 96, {
-        align: 'right',
-        width: 160,
-      });
-    }
-
-    doc.fillColor('#0f172a');
-    let y = 140;
-
-    // Student & Payment Metadata
-    doc.fontSize(10).font('Helvetica-Bold').text('Student & Guardian Details', 48, y);
-    doc.text('Payment Details', 310, y);
-    y += 16;
-    doc.font('Helvetica').fontSize(9.5);
-    doc.text(`Student Name: ${data.studentName}`, 48, y);
-    doc.text(`Payment Date: ${data.paymentDate}`, 310, y);
-    y += 15;
-    doc.text(`Admission No: ${data.admissionNumber}`, 48, y);
-    doc.text(`Method: ${data.paymentMethod}`, 310, y);
-    y += 15;
-    doc.text(`Class & Section: ${data.className} - ${data.sectionName}`, 48, y);
-    doc.text(`Reference: ${data.transactionReference}`, 310, y);
-    y += 15;
-    doc.text(`Academic Session: ${data.academicYear}`, 48, y);
-    doc.text(`Verified By: ${data.verifiedBy}`, 310, y);
-    y += 15;
-    doc.text(`Parent/Guardian: ${data.guardianName} (${data.guardianPhone})`, 48, y);
-
-    y += 28;
-    doc.moveTo(48, y).lineTo(547, y).strokeColor('#cbd5e1').stroke();
-    y += 14;
-
-    // Breakdown Table Header
-    doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f2347');
-    doc.text('Fee Component', 48, y);
-    doc.text('Amount Allocated', 400, y, { width: 147, align: 'right' });
-    y += 16;
-    doc.moveTo(48, y).lineTo(547, y).strokeColor('#0f2347').stroke();
-    y += 10;
-
-    doc.font('Helvetica').fontSize(9.5).fillColor('#1e293b');
-    if (data.breakdown.length === 0) {
-      doc.text('General Tuition / Advance Fee Credit', 48, y);
-      doc.text(formatPaiseToInr(data.amountPaidPaise), 400, y, { width: 147, align: 'right' });
-      y += 18;
-    } else {
-      for (const item of data.breakdown) {
-        doc.text(item.title, 48, y);
-        doc.text(formatPaiseToInr(item.allocatedPaise), 400, y, { width: 147, align: 'right' });
-        y += 18;
-      }
-    }
-
-    y += 12;
-    doc.moveTo(48, y).lineTo(547, y).strokeColor('#cbd5e1').stroke();
-    y += 16;
-
-    // Totals
-    doc.font('Helvetica').fontSize(10).text('Previous Outstanding Balance:', 280, y);
-    doc.text(formatPaiseToInr(data.previousBalancePaise), 440, y, { width: 107, align: 'right' });
-    y += 18;
-    doc.font('Helvetica-Bold').fillColor('#0f2347').text('Total Amount Paid:', 280, y);
-    doc.text(formatPaiseToInr(data.amountPaidPaise), 440, y, { width: 107, align: 'right' });
-    y += 18;
-    doc.font('Helvetica').fillColor('#1e293b').text('Remaining Outstanding Balance:', 280, y);
-    doc.text(formatPaiseToInr(data.remainingBalancePaise), 440, y, { width: 107, align: 'right' });
-
-    y += 46;
-    doc.fontSize(8.5).fillColor('#64748b').text(
-      'This is a system-generated receipt issued after accountant verification. Financial ledger records are immutable.',
-      48,
-      y,
-      { width: 499 }
-    );
-
-    doc.end();
+  // Header Banner
+  page.drawRectangle({
+    x: 48,
+    y: topY(118),
+    width: 499,
+    height: 74,
+    color: NAVY,
   });
+
+  page.drawText(toPdfSafeText(data.schoolName), {
+    x: 64,
+    y: topY(72),
+    size: 18,
+    font: fontBold,
+    color: WHITE,
+  });
+  page.drawText(toPdfSafeText(data.schoolAddress), {
+    x: 64,
+    y: topY(91),
+    size: 9,
+    font: fontRegular,
+    color: CREAM,
+  });
+  page.drawText(toPdfSafeText(`Phone: ${data.schoolPhone}`), {
+    x: 64,
+    y: topY(105),
+    size: 9,
+    font: fontRegular,
+    color: CREAM,
+  });
+
+  const drawRightText = (
+    text: string,
+    rightEdge: number,
+    yPos: number,
+    size: number,
+    font: typeof fontRegular,
+    color: typeof DARK
+  ) => {
+    const safe = toPdfSafeText(text);
+    const width = font.widthOfTextAtSize(safe, size);
+    page.drawText(safe, {
+      x: Math.max(48, rightEdge - width),
+      y: yPos,
+      size,
+      font,
+      color,
+    });
+  };
+
+  drawRightText('OFFICIAL FEE RECEIPT', 530, topY(72), 11, fontBold, WHITE);
+  drawRightText(data.receiptNumber, 530, topY(90), 9, fontRegular, CREAM);
+  if (data.receiptStatus === 'cancelled') {
+    drawRightText('CANCELLED', 530, topY(106), 10, fontBold, DANGER);
+  }
+
+  let y = 148;
+  page.drawText('Student & Guardian Details', { x: 48, y: topY(y), size: 10, font: fontBold, color: DARK });
+  page.drawText('Payment Details', { x: 310, y: topY(y), size: 10, font: fontBold, color: DARK });
+
+  y += 18;
+  const metaPairs: Array<[string, string]> = [
+    [`Student Name: ${data.studentName}`, `Payment Date: ${data.paymentDate}`],
+    [`Admission No: ${data.admissionNumber}`, `Method: ${data.paymentMethod}`],
+    [`Class & Section: ${data.className} - ${data.sectionName}`, `Reference: ${data.transactionReference}`],
+    [`Academic Session: ${data.academicYear}`, `Verified By: ${data.verifiedBy}`],
+  ];
+  for (const [left, right] of metaPairs) {
+    page.drawText(toPdfSafeText(left), { x: 48, y: topY(y), size: 9.5, font: fontRegular, color: DARK });
+    page.drawText(toPdfSafeText(right), { x: 310, y: topY(y), size: 9.5, font: fontRegular, color: DARK });
+    y += 15;
+  }
+  page.drawText(toPdfSafeText(`Parent/Guardian: ${data.guardianName} (${data.guardianPhone})`), {
+    x: 48,
+    y: topY(y),
+    size: 9.5,
+    font: fontRegular,
+    color: DARK,
+  });
+
+  y += 26;
+  page.drawLine({ start: { x: 48, y: topY(y) }, end: { x: 547, y: topY(y) }, thickness: 1, color: BORDER });
+  y += 18;
+
+  page.drawText('Fee Component', { x: 48, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  drawRightText('Amount Allocated', 547, topY(y), 10, fontBold, NAVY);
+  y += 10;
+  page.drawLine({ start: { x: 48, y: topY(y) }, end: { x: 547, y: topY(y) }, thickness: 1, color: NAVY });
+  y += 16;
+
+  if (data.breakdown.length === 0) {
+    page.drawText('General Tuition / Advance Fee Credit', {
+      x: 48,
+      y: topY(y),
+      size: 9.5,
+      font: fontRegular,
+      color: BODY_TEXT,
+    });
+    drawRightText(pdfCurrency(data.amountPaidPaise), 547, topY(y), 9.5, fontRegular, BODY_TEXT);
+    y += 18;
+  } else {
+    for (const item of data.breakdown) {
+      page.drawText(toPdfSafeText(item.title), {
+        x: 48,
+        y: topY(y),
+        size: 9.5,
+        font: fontRegular,
+        color: BODY_TEXT,
+      });
+      drawRightText(pdfCurrency(item.allocatedPaise), 547, topY(y), 9.5, fontRegular, BODY_TEXT);
+      y += 18;
+    }
+  }
+
+  y += 10;
+  page.drawLine({ start: { x: 48, y: topY(y) }, end: { x: 547, y: topY(y) }, thickness: 1, color: BORDER });
+  y += 20;
+
+  page.drawText('Previous Outstanding Balance:', { x: 280, y: topY(y), size: 10, font: fontRegular, color: BODY_TEXT });
+  drawRightText(pdfCurrency(data.previousBalancePaise), 547, topY(y), 10, fontRegular, BODY_TEXT);
+  y += 18;
+
+  page.drawText('Total Amount Paid:', { x: 280, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  drawRightText(pdfCurrency(data.amountPaidPaise), 547, topY(y), 10, fontBold, NAVY);
+  y += 18;
+
+  page.drawText('Remaining Outstanding Balance:', {
+    x: 280,
+    y: topY(y),
+    size: 10,
+    font: fontRegular,
+    color: BODY_TEXT,
+  });
+  drawRightText(pdfCurrency(data.remainingBalancePaise), 547, topY(y), 10, fontRegular, BODY_TEXT);
+  y += 42;
+
+  page.drawText(
+    'This is a system-generated receipt issued after accountant verification. Financial ledger records are immutable.',
+    { x: 48, y: topY(y), size: 8.5, font: fontRegular, color: MUTED }
+  );
+
+  const bytes = await doc.save();
+  return Buffer.from(bytes);
 }
 
 export async function generateReportCardPdf(data: {
@@ -140,58 +241,91 @@ export async function generateReportCardPdf(data: {
   percentage: number;
   overallGrade: string;
 }): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 48 });
-    const chunks: Buffer[] = [];
-    doc.on('data', (c) => chunks.push(c));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]);
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const H = 841.89;
+  const topY = (offsetFromTop: number) => H - offsetFromTop;
 
-    doc.rect(48, 44, 499, 70).fill('#0f2347');
-    doc.fillColor('#ffffff').fontSize(17).font('Helvetica-Bold').text(data.schoolName, 64, 58);
-    doc.fillColor('#f5ebd4').fontSize(9.5).font('Helvetica').text(`${data.examName} — Academic Report Card (${data.academicYear})`, 64, 82);
-    doc.text(data.schoolAddress, 64, 96);
-
-    let y = 136;
-    doc.fillColor('#0f172a').fontSize(10).font('Helvetica-Bold');
-    doc.text(`Student: ${data.studentName}`, 48, y);
-    doc.text(`Admission No: ${data.admissionNumber}`, 320, y);
-    y += 16;
-    doc.font('Helvetica').text(`Class & Section: ${data.className} - ${data.sectionName}`, 48, y);
-    doc.text(`Overall Result: ${data.percentage.toFixed(2)}% (Grade ${data.overallGrade})`, 320, y);
-
-    y += 28;
-    doc.font('Helvetica-Bold').fillColor('#0f2347');
-    doc.text('Subject', 48, y);
-    doc.text('Max', 270, y, { width: 60, align: 'right' });
-    doc.text('Obtained', 340, y, { width: 70, align: 'right' });
-    doc.text('Grade', 425, y, { width: 50, align: 'center' });
-    doc.text('Remarks', 480, y, { width: 67 });
-    y += 16;
-    doc.moveTo(48, y).lineTo(547, y).strokeColor('#0f2347').stroke();
-    y += 10;
-
-    doc.font('Helvetica').fontSize(9.5).fillColor('#1e293b');
-    for (const s of data.subjects) {
-      doc.text(s.subjectName, 48, y, { width: 215 });
-      doc.text(String(s.maxMarks), 270, y, { width: 60, align: 'right' });
-      doc.text(String(s.obtainedMarks), 340, y, { width: 70, align: 'right' });
-      doc.text(s.grade, 425, y, { width: 50, align: 'center' });
-      doc.text(s.remarks || '-', 480, y, { width: 67 });
-      y += 20;
-    }
-
-    y += 8;
-    doc.moveTo(48, y).lineTo(547, y).strokeColor('#cbd5e1').stroke();
-    y += 14;
-    doc.font('Helvetica-Bold').fillColor('#0f2347');
-    doc.text('Grand Total', 48, y);
-    doc.text(String(data.totalMax), 270, y, { width: 60, align: 'right' });
-    doc.text(String(data.totalObtained), 340, y, { width: 70, align: 'right' });
-    doc.text(data.overallGrade, 425, y, { width: 50, align: 'center' });
-
-    doc.end();
+  page.drawRectangle({ x: 48, y: topY(114), width: 499, height: 70, color: NAVY });
+  page.drawText(toPdfSafeText(data.schoolName), { x: 64, y: topY(70), size: 17, font: fontBold, color: WHITE });
+  page.drawText(toPdfSafeText(`${data.examName} - Academic Report Card (${data.academicYear})`), {
+    x: 64,
+    y: topY(89),
+    size: 9.5,
+    font: fontRegular,
+    color: CREAM,
   });
+  page.drawText(toPdfSafeText(data.schoolAddress), { x: 64, y: topY(103), size: 9, font: fontRegular, color: CREAM });
+
+  let y = 144;
+  page.drawText(toPdfSafeText(`Student: ${data.studentName}`), { x: 48, y: topY(y), size: 10, font: fontBold, color: DARK });
+  page.drawText(toPdfSafeText(`Admission No: ${data.admissionNumber}`), {
+    x: 320,
+    y: topY(y),
+    size: 10,
+    font: fontBold,
+    color: DARK,
+  });
+  y += 16;
+  page.drawText(toPdfSafeText(`Class & Section: ${data.className} - ${data.sectionName}`), {
+    x: 48,
+    y: topY(y),
+    size: 10,
+    font: fontRegular,
+    color: DARK,
+  });
+  page.drawText(toPdfSafeText(`Overall Result: ${data.percentage.toFixed(2)}% (Grade ${data.overallGrade})`), {
+    x: 320,
+    y: topY(y),
+    size: 10,
+    font: fontRegular,
+    color: DARK,
+  });
+
+  y += 30;
+  page.drawText('Subject', { x: 48, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText('Max', { x: 295, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText('Obtained', { x: 355, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText('Grade', { x: 430, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText('Remarks', { x: 480, y: topY(y), size: 10, font: fontBold, color: NAVY });
+
+  y += 10;
+  page.drawLine({ start: { x: 48, y: topY(y) }, end: { x: 547, y: topY(y) }, thickness: 1, color: NAVY });
+  y += 16;
+
+  for (const s of data.subjects) {
+    page.drawText(toPdfSafeText(s.subjectName).slice(0, 38), {
+      x: 48,
+      y: topY(y),
+      size: 9.5,
+      font: fontRegular,
+      color: BODY_TEXT,
+    });
+    page.drawText(String(s.maxMarks), { x: 295, y: topY(y), size: 9.5, font: fontRegular, color: BODY_TEXT });
+    page.drawText(String(s.obtainedMarks), { x: 365, y: topY(y), size: 9.5, font: fontRegular, color: BODY_TEXT });
+    page.drawText(toPdfSafeText(s.grade), { x: 438, y: topY(y), size: 9.5, font: fontRegular, color: BODY_TEXT });
+    page.drawText(toPdfSafeText(s.remarks || '-').slice(0, 14), {
+      x: 480,
+      y: topY(y),
+      size: 9.5,
+      font: fontRegular,
+      color: BODY_TEXT,
+    });
+    y += 20;
+  }
+
+  y += 6;
+  page.drawLine({ start: { x: 48, y: topY(y) }, end: { x: 547, y: topY(y) }, thickness: 1, color: BORDER });
+  y += 18;
+  page.drawText('Grand Total', { x: 48, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText(String(data.totalMax), { x: 295, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText(String(data.totalObtained), { x: 365, y: topY(y), size: 10, font: fontBold, color: NAVY });
+  page.drawText(toPdfSafeText(data.overallGrade), { x: 438, y: topY(y), size: 10, font: fontBold, color: NAVY });
+
+  const bytes = await doc.save();
+  return Buffer.from(bytes);
 }
 
 export async function generateCertificatePdf(data: {
@@ -203,45 +337,196 @@ export async function generateCertificatePdf(data: {
   issuedDate: string;
   principalName: string;
 }): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 56 });
-    const chunks: Buffer[] = [];
-    doc.on('data', (c) => chunks.push(c));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]);
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const H = 841.89;
+  const topY = (offsetFromTop: number) => H - offsetFromTop;
 
-    doc.rect(36, 36, 523, 770).lineWidth(2).strokeColor('#0f2347').stroke();
-    doc.rect(42, 42, 511, 758).lineWidth(0.75).strokeColor('#c6922c').stroke();
-
-    doc.fillColor('#0f2347').fontSize(20).font('Helvetica-Bold').text(data.schoolName, 56, 78, { align: 'center' });
-    doc.fillColor('#475569').fontSize(10).font('Helvetica').text(data.schoolAddress, 56, 106, { align: 'center' });
-
-    doc.moveTo(90, 134).lineTo(505, 134).strokeColor('#c6922c').stroke();
-
-    doc.fillColor('#0f2347').fontSize(15).font('Helvetica-Bold').text(data.title.toUpperCase(), 56, 160, {
-      align: 'center',
-    });
-
-    doc.fillColor('#475569').fontSize(9.5).font('Helvetica').text(`Certificate No: ${data.documentNumber}`, 64, 204);
-    doc.text(`Issue Date: ${data.issuedDate}`, 64, 204, { align: 'right', width: 467 });
-
-    doc.fillColor('#0f172a').fontSize(11.5).font('Helvetica').text(data.bodyText, 64, 254, {
-      width: 467,
-      lineGap: 7,
-      align: 'left',
-    });
-
-    doc.fontSize(10).font('Helvetica-Bold').fillColor('#0f2347').text(data.principalName, 360, 660, {
-      width: 170,
-      align: 'center',
-    });
-    doc.font('Helvetica').fontSize(9).fillColor('#475569').text('Principal / Authorised Signatory', 360, 676, {
-      width: 170,
-      align: 'center',
-    });
-
-    doc.end();
+  page.drawRectangle({
+    x: 36,
+    y: 36,
+    width: 523,
+    height: 770,
+    borderColor: NAVY,
+    borderWidth: 2,
   });
+  page.drawRectangle({
+    x: 42,
+    y: 42,
+    width: 511,
+    height: 758,
+    borderColor: GOLD,
+    borderWidth: 0.75,
+  });
+
+  const drawCentered = (
+    text: string,
+    yPos: number,
+    size: number,
+    font: typeof fontRegular,
+    color: typeof DARK
+  ) => {
+    const safe = toPdfSafeText(text);
+    const w = font.widthOfTextAtSize(safe, size);
+    page.drawText(safe, {
+      x: Math.max(56, (595.28 - w) / 2),
+      y: yPos,
+      size,
+      font,
+      color,
+    });
+  };
+
+  drawCentered(data.schoolName, topY(92), 20, fontBold, NAVY);
+  drawCentered(data.schoolAddress, topY(116), 10, fontRegular, MUTED);
+  page.drawLine({ start: { x: 90, y: topY(134) }, end: { x: 505, y: topY(134) }, thickness: 1, color: GOLD });
+  drawCentered(data.title.toUpperCase(), topY(172), 15, fontBold, NAVY);
+
+  page.drawText(toPdfSafeText(`Certificate No: ${data.documentNumber}`), {
+    x: 64,
+    y: topY(212),
+    size: 9.5,
+    font: fontRegular,
+    color: MUTED,
+  });
+  const issueStr = toPdfSafeText(`Issue Date: ${data.issuedDate}`);
+  const issueW = fontRegular.widthOfTextAtSize(issueStr, 9.5);
+  page.drawText(issueStr, {
+    x: 531 - issueW,
+    y: topY(212),
+    size: 9.5,
+    font: fontRegular,
+    color: MUTED,
+  });
+
+  const bodyLines = wrapText(data.bodyText, 76);
+  let y = 262;
+  for (const line of bodyLines) {
+    if (y > 620) break;
+    page.drawText(line, { x: 64, y: topY(y), size: 11.5, font: fontRegular, color: DARK });
+    y += 18;
+  }
+
+  const pName = toPdfSafeText(data.principalName);
+  const pW = fontBold.widthOfTextAtSize(pName, 10);
+  page.drawText(pName, { x: 445 - pW / 2, y: topY(668), size: 10, font: fontBold, color: NAVY });
+  const sigLabel = 'Principal / Authorised Signatory';
+  const sW = fontRegular.widthOfTextAtSize(sigLabel, 9);
+  page.drawText(sigLabel, { x: 445 - sW / 2, y: topY(684), size: 9, font: fontRegular, color: MUTED });
+
+  const bytes = await doc.save();
+  return Buffer.from(bytes);
+}
+
+// Pure-TypeScript OOXML (.xlsx) generator using STORE ZIP archive (zero Node fs or legacy zip dependencies)
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function createStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Buffer {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.name);
+    const data = entry.data;
+    const crc = crc32(data);
+
+    const localHeader = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(localHeader.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true); // STORE (no compression)
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    localHeader.set(nameBytes, 30);
+
+    localParts.push(localHeader, data);
+
+    const centralHeader = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(centralHeader.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    centralHeader.set(nameBytes, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.length + data.length;
+  }
+
+  const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return Buffer.concat([...localParts, ...centralParts, eocd]);
+}
+
+function xmlEscape(val: string): string {
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function colRef(indexZeroBased: number): string {
+  let n = indexZeroBased + 1;
+  let ref = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    ref = String.fromCharCode(65 + rem) + ref;
+    n = Math.floor((n - 1) / 26);
+  }
+  return ref;
 }
 
 export async function generateExcelReportBuffer(params: {
@@ -249,16 +534,76 @@ export async function generateExcelReportBuffer(params: {
   headers: string[];
   rows: Array<Array<string | number>>;
 }): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet(params.sheetName.slice(0, 31));
-  sheet.addRow(params.headers);
-  sheet.getRow(1).font = { bold: true };
-  for (const r of params.rows) {
-    sheet.addRow(r);
-  }
-  sheet.columns.forEach((col) => {
-    col.width = 20;
-  });
-  const arrayBuffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(arrayBuffer);
+  const safeSheet = xmlEscape(params.sheetName.slice(0, 31) || 'Report');
+  const allRows: Array<Array<string | number>> = [params.headers, ...params.rows];
+
+  const rowsXml = allRows
+    .map((row, rowIdx) => {
+      const rNum = rowIdx + 1;
+      const cellsXml = row
+        .map((cell, colIdx) => {
+          const ref = `${colRef(colIdx)}${rNum}`;
+          if (typeof cell === 'number' && Number.isFinite(cell)) {
+            return `<c r="${ref}"><v>${cell}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(String(cell ?? ''))}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${rNum}">${cellsXml}</row>`;
+    })
+    .join('');
+
+  const encoder = new TextEncoder();
+  const entries = [
+    {
+      name: '[Content_Types].xml',
+      data: encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+          '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '</Types>'
+      ),
+    },
+    {
+      name: '_rels/.rels',
+      data: encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+          '</Relationships>'
+      ),
+    },
+    {
+      name: 'xl/workbook.xml',
+      data: encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+          `<sheets><sheet name="${safeSheet}" sheetId="1" r:id="rId1"/></sheets>` +
+          '</workbook>'
+      ),
+    },
+    {
+      name: 'xl/_rels/workbook.xml.rels',
+      data: encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+          '</Relationships>'
+      ),
+    },
+    {
+      name: 'xl/worksheets/sheet1.xml',
+      data: encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+          `<sheetData>${rowsXml}</sheetData>` +
+          '</worksheet>'
+      ),
+    },
+  ];
+
+  return createStoreZip(entries);
 }

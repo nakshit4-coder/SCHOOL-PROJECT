@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, GraduationCap, KeyRound, Lock, Mail, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { resolveApiUrl } from '../../lib/firebase';
 
 interface DemoAccount {
   roleKey: string;
@@ -50,7 +51,7 @@ export function LoginPortal({
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
 
   useEffect(() => {
-    fetch('/api/auth/demo-accounts')
+    fetch(resolveApiUrl('/api/auth/demo-accounts'))
       .then((r) => r.json())
       .then((json) => {
         setDemoMode(Boolean(json.demoMode));
@@ -88,7 +89,7 @@ export function LoginPortal({
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/auth/password-reset/request', {
+      const res = await fetch(resolveApiUrl('/api/auth/password-reset/request'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: resetEmail }),
@@ -108,7 +109,7 @@ export function LoginPortal({
   const handleConfirmReset = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/auth/password-reset/confirm', {
+      const res = await fetch(resolveApiUrl('/api/auth/password-reset/confirm'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: resetToken, newPassword: resetPassword }),

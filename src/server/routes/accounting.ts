@@ -1,4 +1,3 @@
-import path from 'node:path';
 import multer from 'multer';
 import { Router } from 'express';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -32,8 +31,10 @@ import {
   formatPaiseToInr,
   parseBankCsv,
   recordOfflinePaymentTx,
+  reviewRefundTx,
 } from '../domain/accounting.ts';
 import { generateExcelReportBuffer, generateFeeReceiptPdf } from '../domain/pdf.ts';
+import { getExtensionForMime, storePrivateFile } from '../../lib/storage.ts';
 import {
   getAuthorizedStudentIdsForParent,
   getStudentForUser,
@@ -41,24 +42,15 @@ import {
   requireRoles,
   type AuthenticatedRequest,
 } from '../rbac.ts';
-import { ensurePrivateUploadDir, writeAuditLog } from '../security.ts';
+import { writeAuditLog } from '../security.ts';
 
 const router = Router();
 
-const screenshotStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, ensurePrivateUploadDir('payment_proofs')),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `upi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
-  },
-});
-
 const proofUpload = multer({
-  storage: screenshotStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-    cb(null, allowed.includes(file.mimetype));
+    cb(null, Boolean(getExtensionForMime(file.mimetype)));
   },
 });
 
@@ -81,7 +73,20 @@ router.get(
       const summary = calculateFeeSummary(allAssignments);
 
       const allPayments = await db.select().from(payments).orderBy(desc(payments.id));
-      const settled = allPayments.filter((p) => p.status === 'settled');
+      const refundRows = await db.select().from(refunds);
+      const approvedRefundByPayment = new Map<number, number>();
+      let totalRefundedPaise = 0;
+      for (const r of refundRows) {
+        if (r.status === 'approved') {
+          totalRefundedPaise += r.amountPaise;
+          approvedRefundByPayment.set(
+            r.paymentId,
+            (approvedRefundByPayment.get(r.paymentId) || 0) + r.amountPaise
+          );
+        }
+      }
+
+      const settled = allPayments.filter((p) => p.status === 'settled' || p.status === 'partially_refunded');
 
       let todayPaise = 0;
       let weeklyPaise = 0;
@@ -90,21 +95,17 @@ router.get(
       const methodMap: Record<string, number> = {};
 
       for (const p of settled) {
-        if (p.paymentDate === todayIso) todayPaise += p.amountPaise;
-        if (p.paymentDate >= weekIso) weeklyPaise += p.amountPaise;
-        if (p.paymentDate.startsWith(monthPrefix)) monthlyPaise += p.amountPaise;
-        if (p.paymentDate.startsWith(yearPrefix)) yearlyPaise += p.amountPaise;
-        methodMap[p.paymentMethod] = (methodMap[p.paymentMethod] || 0) + p.amountPaise;
+        const netPaid = Math.max(0, p.amountPaise - (approvedRefundByPayment.get(p.id) || 0));
+        if (p.paymentDate === todayIso) todayPaise += netPaid;
+        if (p.paymentDate >= weekIso) weeklyPaise += netPaid;
+        if (p.paymentDate.startsWith(monthPrefix)) monthlyPaise += netPaid;
+        if (p.paymentDate.startsWith(yearPrefix)) yearlyPaise += netPaid;
+        methodMap[p.paymentMethod] = (methodMap[p.paymentMethod] || 0) + netPaid;
       }
 
       const submissions = await db.select().from(paymentSubmissions);
       const pendingCount = submissions.filter((s) => s.status === 'pending_verification').length;
       const rejectedCount = submissions.filter((s) => s.status === 'rejected').length;
-
-      const refundRows = await db.select().from(refunds);
-      const totalRefundedPaise = refundRows
-        .filter((r) => r.status === 'approved')
-        .reduce((sum, r) => sum + r.amountPaise, 0);
 
       const overduePaise = allAssignments
         .filter((a) => computeAssignmentStatus(a, todayIso) === 'overdue')
@@ -705,6 +706,13 @@ router.post(
         }
       }
 
+      const storedPath = await storePrivateFile({
+        folder: 'payment_proofs',
+        prefix: 'upi',
+        buffer: req.file.buffer,
+        mimetype: req.file.mimetype,
+      });
+
       const [created] = await db
         .insert(paymentSubmissions)
         .values({
@@ -713,7 +721,7 @@ router.post(
           amountPaise,
           upiReference: normalizedRef,
           paymentDate: parsed.data.paymentDate,
-          screenshotPath: `payment_proofs/${req.file.filename}`,
+          screenshotPath: storedPath,
           notes: parsed.data.notes?.trim() ?? '',
           allocationJson,
           status: 'pending_verification',
@@ -1115,13 +1123,23 @@ router.post(
       }
 
       const [pay] = await db.select().from(payments).where(eq(payments.id, parsed.data.paymentId)).limit(1);
-      if (!pay || pay.status !== 'settled') {
+      if (!pay || !['settled', 'partially_refunded'].includes(pay.status)) {
         res.status(400).json({ error: 'Only settled payments can be refunded.' });
         return;
       }
+      const existingRefunds = await db
+        .select({ amountPaise: refunds.amountPaise, status: refunds.status })
+        .from(refunds)
+        .where(eq(refunds.paymentId, pay.id));
+      const committedRefundPaise = existingRefunds
+        .filter((r) => r.status === 'requested' || r.status === 'approved')
+        .reduce((sum, r) => sum + r.amountPaise, 0);
+
       const amountPaise = Math.round(parsed.data.amountRupees * 100);
-      if (amountPaise > pay.amountPaise) {
-        res.status(400).json({ error: 'Refund amount cannot exceed original payment amount.' });
+      if (committedRefundPaise + amountPaise > pay.amountPaise) {
+        res.status(400).json({
+          error: 'Total requested/approved refund amount cannot exceed original payment amount.',
+        });
         return;
       }
 
@@ -1154,40 +1172,12 @@ router.post(
       const id = Number(req.params['id']);
       const { decision } = z.object({ decision: z.enum(['approved', 'rejected']) }).parse(req.body);
 
-      const updated = await db.transaction(async (tx) => {
-        const [ref] = await tx.select().from(refunds).where(eq(refunds.id, id)).limit(1);
-        if (!ref || ref.status !== 'requested') throw new Error('Refund request not pending.');
-
-        const [saved] = await tx
-          .update(refunds)
-          .set({
-            status: decision,
-            approvedBy: req.authUser!.id,
-            refundDate: new Date().toISOString().slice(0, 10),
-          })
-          .where(eq(refunds.id, id))
-          .returning();
-
-        if (decision === 'approved') {
-          await tx.insert(financialLedger).values({
-            studentId: ref.studentId,
-            paymentId: ref.paymentId,
-            entryType: 'debit_refund',
-            amountPaise: ref.amountPaise,
-            description: `Approved refund: ${ref.reason}`,
-            actorUserId: req.authUser!.id,
-          });
-        }
-        return saved;
-      });
-
-      await writeAuditLog({
+      const updated = await reviewRefundTx({
+        refundId: id,
+        decision,
         actorUserId: req.authUser!.id,
         actorEmail: req.authUser!.email,
         actorRole: req.authUser!.roleKey,
-        action: `REFUND_${decision.toUpperCase()}`,
-        entityType: 'refund',
-        entityId: id,
       });
 
       res.json({ refund: updated });

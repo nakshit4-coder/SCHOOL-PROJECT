@@ -1,8 +1,6 @@
-import path from 'node:path';
-import fs from 'node:fs';
 import multer from 'multer';
 import { Router } from 'express';
-import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -18,7 +16,6 @@ import {
   galleryItems,
   parents,
   parentStudents,
-  payments,
   paymentSubmissions,
   rfidCards,
   roles,
@@ -31,6 +28,7 @@ import {
   users,
   websiteContents,
 } from '../../db/schema.ts';
+import { getExtensionForMime, readPrivateFile, storePrivateFile } from '../../lib/storage.ts';
 import { calculateFeeSummary } from '../domain/accounting.ts';
 import {
   getAuthorizedStudentIdsForParent,
@@ -39,42 +37,20 @@ import {
   requireRoles,
   type AuthenticatedRequest,
 } from '../rbac.ts';
-import {
-  ensurePrivateUploadDir,
-  hashPassword,
-  resolvePrivateFilePath,
-  writeAuditLog,
-} from '../security.ts';
+import { hashPassword, writeAuditLog } from '../security.ts';
 
 const router = Router();
 
-const docStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, ensurePrivateUploadDir('student_docs')),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `sdoc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
-  },
-});
-
 const docUpload = multer({
-  storage: docStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
-    cb(null, allowed.includes(file.mimetype));
-  },
-});
-
-const qrStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, ensurePrivateUploadDir('school_qr')),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `upi_qr_${Date.now()}${ext}`);
+    cb(null, Boolean(getExtensionForMime(file.mimetype)));
   },
 });
 
 const qrUpload = multer({
-  storage: qrStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     cb(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype));
@@ -154,13 +130,6 @@ router.get(
       const feeAssignmentsAll = await db.select().from(studentFeeAssignments);
       const feeSummary = calculateFeeSummary(feeAssignmentsAll);
 
-      const settledPayments = await db
-        .select({
-          total: sql<number>`coalesce(sum(${payments.amountPaise}), 0)`,
-        })
-        .from(payments)
-        .where(eq(payments.status, 'settled'));
-
       const upcomingEvents = await db
         .select()
         .from(events)
@@ -189,7 +158,7 @@ router.get(
           pendingAdmissions: Number(pendingApps?.total ?? 0),
           newEnquiries: Number(newEnquiries?.total ?? 0),
           pendingVerifications: Number(pendingVerif?.total ?? 0),
-          totalFeesCollectedPaise: Number(settledPayments[0]?.total ?? 0),
+          totalFeesCollectedPaise: feeSummary.totalPaidPaise,
           totalOutstandingPaise: feeSummary.totalOutstandingPaise,
         },
         classDistribution,
@@ -433,6 +402,12 @@ router.post(
       }
       const title = String(req.body['title'] || req.file.originalname);
       const docType = String(req.body['documentType'] || 'other');
+      const storedPath = await storePrivateFile({
+        folder: 'student_docs',
+        prefix: 'sdoc',
+        buffer: req.file.buffer,
+        mimetype: req.file.mimetype,
+      });
 
       const [doc] = await db
         .insert(studentDocuments)
@@ -440,7 +415,7 @@ router.post(
           studentId,
           title,
           documentType: docType,
-          filePath: `student_docs/${req.file.filename}`,
+          filePath: storedPath,
           mimeType: req.file.mimetype,
           fileSize: req.file.size,
           uploadedBy: req.authUser!.id,
@@ -537,13 +512,15 @@ router.get('/private-file', requireAuth, async (req: AuthenticatedRequest, res) 
       }
     }
 
-    const resolved = resolvePrivateFilePath(relPath);
-    if (!resolved || !fs.existsSync(resolved)) {
+    const fileData = await readPrivateFile(relPath);
+    if (!fileData) {
       res.status(404).json({ error: 'File not found.' });
       return;
     }
 
-    res.sendFile(resolved);
+    res.setHeader('Content-Type', fileData.contentType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(fileData.buffer);
   } catch (error) {
     console.error('Private file download error:', error);
     res.status(500).json({ error: 'Failed to retrieve file.' });
@@ -894,24 +871,57 @@ router.post(
         return;
       }
       const [school] = await db.select().from(schools).limit(1);
-      const [created] = await db
-        .insert(users)
-        .values({
-          schoolId: school?.id ?? 1,
-          email: parsed.data.email.toLowerCase().trim(),
-          fullName: parsed.data.fullName.trim(),
-          phone: parsed.data.phone?.trim() ?? '',
-          roleKey: parsed.data.roleKey,
-          passwordHash: hashPassword(parsed.data.password),
-          isActive: true,
-        })
-        .returning({
-          id: users.id,
-          email: users.email,
-          fullName: users.fullName,
-          roleKey: users.roleKey,
-          isActive: users.isActive,
-        });
+      const normalizedEmail = parsed.data.email.toLowerCase().trim();
+      const created = await db.transaction(async (tx) => {
+        const [u] = await tx
+          .insert(users)
+          .values({
+            schoolId: school?.id ?? 1,
+            email: normalizedEmail,
+            fullName: parsed.data.fullName.trim(),
+            phone: parsed.data.phone?.trim() ?? '',
+            roleKey: parsed.data.roleKey,
+            passwordHash: hashPassword(parsed.data.password),
+            isActive: true,
+          })
+          .returning({
+            id: users.id,
+            email: users.email,
+            fullName: users.fullName,
+            roleKey: users.roleKey,
+            isActive: users.isActive,
+          });
+
+        if (u.roleKey === 'parent') {
+          const [existingParent] = await tx
+            .select()
+            .from(parents)
+            .where(eq(parents.email, normalizedEmail))
+            .limit(1);
+          if (existingParent && !existingParent.userId) {
+            await tx.update(parents).set({ userId: u.id }).where(eq(parents.id, existingParent.id));
+          } else if (!existingParent) {
+            await tx.insert(parents).values({
+              schoolId: school?.id ?? 1,
+              userId: u.id,
+              fullName: u.fullName,
+              email: normalizedEmail,
+              phone: parsed.data.phone?.trim() ?? '',
+            });
+          }
+        } else if (u.roleKey === 'teacher' || u.roleKey === 'employee') {
+          const [existingEmp] = await tx
+            .select()
+            .from(employees)
+            .where(eq(employees.email, normalizedEmail))
+            .limit(1);
+          if (existingEmp && !existingEmp.userId) {
+            await tx.update(employees).set({ userId: u.id }).where(eq(employees.id, existingEmp.id));
+          }
+        }
+
+        return u;
+      });
 
       await writeAuditLog({
         actorUserId: req.authUser!.id,
@@ -939,6 +949,15 @@ router.patch(
     try {
       const id = Number(req.params['id']);
       const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
+      const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!target) {
+        res.status(404).json({ error: 'User account not found.' });
+        return;
+      }
+      if (target.roleKey === 'super_admin' && req.authUser!.roleKey !== 'super_admin') {
+        res.status(403).json({ error: 'Only a Super Administrator can modify a Super Administrator account.' });
+        return;
+      }
       if (id === req.authUser!.id && !isActive) {
         res.status(400).json({ error: 'You cannot deactivate your own active session account.' });
         return;
@@ -1084,7 +1103,12 @@ router.post(
         return;
       }
       const [school] = await db.select().from(schools).limit(1);
-      const relPath = `school_qr/${req.file.filename}`;
+      const relPath = await storePrivateFile({
+        folder: 'school_qr',
+        prefix: 'upi_qr',
+        buffer: req.file.buffer,
+        mimetype: req.file.mimetype,
+      });
       await db
         .update(schools)
         .set({ upiQrImagePath: relPath, updatedAt: new Date() })
@@ -1114,12 +1138,14 @@ router.get('/upi-qr-image', requireAuth, async (_req, res) => {
     res.status(404).json({ error: 'No QR code uploaded yet.' });
     return;
   }
-  const resolved = resolvePrivateFilePath(school.upiQrImagePath);
-  if (!resolved || !fs.existsSync(resolved)) {
+  const fileData = await readPrivateFile(school.upiQrImagePath);
+  if (!fileData) {
     res.status(404).json({ error: 'QR image file not found.' });
     return;
   }
-  res.sendFile(resolved);
+  res.setHeader('Content-Type', fileData.contentType);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(fileData.buffer);
 });
 
 // CMS CRUD
@@ -1231,8 +1257,21 @@ router.delete(
   '/cms/gallery/:id',
   requireAuth,
   requireRoles('super_admin', 'school_admin'),
-  async (req, res) => {
-    await db.delete(galleryItems).where(eq(galleryItems.id, Number(req.params['id'])));
+  async (req: AuthenticatedRequest, res) => {
+    const id = Number(req.params['id']);
+    const [deleted] = await db.delete(galleryItems).where(eq(galleryItems.id, id)).returning();
+    if (!deleted) {
+      res.status(404).json({ error: 'Gallery item not found.' });
+      return;
+    }
+    await writeAuditLog({
+      actorUserId: req.authUser!.id,
+      actorEmail: req.authUser!.email,
+      actorRole: req.authUser!.roleKey,
+      action: 'CMS_GALLERY_DELETED',
+      entityType: 'gallery_item',
+      entityId: id,
+    });
     res.json({ deleted: true });
   }
 );
@@ -1276,8 +1315,21 @@ router.delete(
   '/cms/events/:id',
   requireAuth,
   requireRoles('super_admin', 'school_admin'),
-  async (req, res) => {
-    await db.delete(events).where(eq(events.id, Number(req.params['id'])));
+  async (req: AuthenticatedRequest, res) => {
+    const id = Number(req.params['id']);
+    const [deleted] = await db.delete(events).where(eq(events.id, id)).returning();
+    if (!deleted) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    await writeAuditLog({
+      actorUserId: req.authUser!.id,
+      actorEmail: req.authUser!.email,
+      actorRole: req.authUser!.roleKey,
+      action: 'CMS_EVENT_DELETED',
+      entityType: 'event',
+      entityId: id,
+    });
     res.json({ deleted: true });
   }
 );
@@ -1324,8 +1376,21 @@ router.delete(
   '/cms/announcements/:id',
   requireAuth,
   requireRoles('super_admin', 'school_admin', 'principal'),
-  async (req, res) => {
-    await db.delete(announcements).where(eq(announcements.id, Number(req.params['id'])));
+  async (req: AuthenticatedRequest, res) => {
+    const id = Number(req.params['id']);
+    const [deleted] = await db.delete(announcements).where(eq(announcements.id, id)).returning();
+    if (!deleted) {
+      res.status(404).json({ error: 'Announcement not found.' });
+      return;
+    }
+    await writeAuditLog({
+      actorUserId: req.authUser!.id,
+      actorEmail: req.authUser!.email,
+      actorRole: req.authUser!.roleKey,
+      action: 'CMS_ANNOUNCEMENT_DELETED',
+      entityType: 'announcement',
+      entityId: id,
+    });
     res.json({ deleted: true });
   }
 );

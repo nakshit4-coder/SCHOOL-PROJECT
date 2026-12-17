@@ -213,6 +213,28 @@ export const requireAuth = async (
           })
           .returning();
         dbUser = inserted[0];
+
+        if (dbUser && assignedRole === 'parent') {
+          const existingParent = await db
+            .select()
+            .from(parents)
+            .where(eq(parents.email, extEmail))
+            .limit(1);
+          if (existingParent[0] && !existingParent[0].userId) {
+            await db
+              .update(parents)
+              .set({ userId: dbUser.id })
+              .where(eq(parents.id, existingParent[0].id));
+          } else if (!existingParent[0]) {
+            await db.insert(parents).values({
+              schoolId,
+              userId: dbUser.id,
+              fullName: dbUser.fullName,
+              email: extEmail,
+              phone: '',
+            });
+          }
+        }
       }
     }
 

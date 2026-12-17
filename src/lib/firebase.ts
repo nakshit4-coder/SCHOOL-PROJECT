@@ -26,6 +26,14 @@ export const logOut = async () => {
   }
 };
 
+export function resolveApiUrl(pathOrUrl: string): string {
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  const base = ((import.meta.env?.['VITE_API_BASE_URL'] as string | undefined) || '')
+    .trim()
+    .replace(/\/$/, '');
+  return base ? `${base}${pathOrUrl}` : pathOrUrl;
+}
+
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
 
@@ -44,5 +52,5 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
     headers.set('Content-Type', 'application/json');
   }
 
-  return fetch(input, { ...init, headers });
+  return fetch(resolveApiUrl(input), { ...init, headers });
 }

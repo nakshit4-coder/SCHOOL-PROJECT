@@ -1,4 +1,3 @@
-import path from 'node:path';
 import multer from 'multer';
 import { Router } from 'express';
 import { and, desc, eq } from 'drizzle-orm';
@@ -15,26 +14,16 @@ import {
   schools,
   websiteContents,
 } from '../../db/schema.ts';
-import { ensurePrivateUploadDir, rateLimit } from '../security.ts';
+import { getExtensionForMime, storePrivateFile } from '../../lib/storage.ts';
+import { rateLimit } from '../security.ts';
 
 const router = Router();
 
-const uploadStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, ensurePrivateUploadDir('admissions'));
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `adm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
-  },
-});
-
 const admissionUpload = multer({
-  storage: uploadStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
-    cb(null, allowed.includes(file.mimetype));
+    cb(null, Boolean(getExtensionForMime(file.mimetype)));
   },
 });
 
@@ -151,8 +140,16 @@ router.post('/applications', rateLimit(15, 60_000), admissionUpload.single('docu
     const [ay] = await db.select().from(academicYears).where(eq(academicYears.isCurrent, true)).limit(1);
 
     const appNumber = `APP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const storedPath = req.file
+      ? await storePrivateFile({
+          folder: 'admissions',
+          prefix: 'adm',
+          buffer: req.file.buffer,
+          mimetype: req.file.mimetype,
+        })
+      : '';
     const docs = req.file
-      ? [{ name: req.file.originalname, path: `admissions/${req.file.filename}`, verified: false }]
+      ? [{ name: req.file.originalname, path: storedPath, verified: false }]
       : [];
 
     const [created] = await db

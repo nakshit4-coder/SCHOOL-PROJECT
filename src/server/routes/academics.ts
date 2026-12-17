@@ -172,6 +172,11 @@ router.get(
         .leftJoin(students, eq(submissions.studentId, students.id))
         .orderBy(desc(submissions.submittedAt));
 
+      const allowedHomeworkIds = new Set(scopedHw.map((h) => h.id));
+      const scopedSubmissions = isTeacherOnly
+        ? subRows.filter((s) => allowedHomeworkIds.has(s.homeworkId))
+        : subRows;
+
       const examRows = await db.select().from(examinations).orderBy(desc(examinations.id));
 
       res.json({
@@ -180,7 +185,7 @@ router.get(
         homework: scopedHw,
         materials: isTeacherOnly ? materialRows.filter((m) => allowedClassIds.includes(m.classId)) : materialRows,
         timetable: timetableRows,
-        submissions: subRows,
+        submissions: scopedSubmissions,
         exams: examRows,
       });
     } catch (error) {
@@ -733,9 +738,19 @@ router.post(
 );
 
 // ==================== EXAMINATIONS & RESULTS ====================
-router.get('/exams', requireAuth, async (_req, res) => {
-  const exams = await db.select().from(examinations).orderBy(desc(examinations.id));
-  const schedules = await db
+router.get('/exams', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  if (!['super_admin', 'school_admin', 'principal', 'teacher', 'parent', 'student'].includes(user.roleKey)) {
+    res.status(403).json({ error: 'Access denied to examination records.' });
+    return;
+  }
+
+  const allExams = await db.select().from(examinations).orderBy(desc(examinations.id));
+  const isStaff = ['super_admin', 'school_admin', 'principal', 'teacher'].includes(user.roleKey);
+  const visibleExams = isStaff ? allExams : allExams.filter((e) => e.isPublished);
+  const visibleExamIds = new Set(visibleExams.map((e) => e.id));
+
+  const allSchedules = await db
     .select({
       id: examinationSchedules.id,
       examinationId: examinationSchedules.examinationId,
@@ -751,7 +766,12 @@ router.get('/exams', requireAuth, async (_req, res) => {
     .from(examinationSchedules)
     .leftJoin(classes, eq(examinationSchedules.classId, classes.id))
     .leftJoin(subjects, eq(examinationSchedules.subjectId, subjects.id));
-  res.json({ exams, schedules });
+
+  const visibleSchedules = isStaff
+    ? allSchedules
+    : allSchedules.filter((s) => visibleExamIds.has(s.examinationId));
+
+  res.json({ exams: visibleExams, schedules: visibleSchedules });
 });
 
 router.post(

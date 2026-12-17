@@ -336,6 +336,15 @@ describe('Royal International School ERP — HTTP API, RBAC & DB Integration Tes
         body: JSON.stringify({ isActive: true }),
       });
     }
+
+    // school_admin cannot deactivate a super_admin account
+    const [saUser] = await db.select().from(users).where(eq(users.email, 'superadmin@royalschool.demo')).limit(1);
+    const demoteSa = await api(`/api/admin/users/${saUser.id}/status`, {
+      method: 'PATCH',
+      token: tokens['school_admin'],
+      body: JSON.stringify({ isActive: false }),
+    });
+    expect(demoteSa.status).toBe(403);
   });
 
   it('blocks path traversal on /api/admin/private-file and rejects unsafe URL schemes on CMS/Settings', async () => {
@@ -406,6 +415,15 @@ describe('Royal International School ERP — HTTP API, RBAC & DB Integration Tes
     expect(unpubParent.status).toBe(403);
     const unpubStudent = await api(`/api/academics/exams/${draftExam.id}/marks`, { token: tokens['student'] });
     expect(unpubStudent.status).toBe(403);
+
+    // Accountant/Employee blocked from exam listing; parents/students do not see unpublished draft exams
+    const accExamList = await api('/api/academics/exams', { token: tokens['accountant'] });
+    expect(accExamList.status).toBe(403);
+
+    const parentExamList = await api('/api/academics/exams', { token: tokens['parent'] });
+    expect(parentExamList.status).toBe(200);
+    const parentExamJson = (await parentExamList.json()) as { exams: Array<{ id: number; isPublished: boolean }> };
+    expect(parentExamJson.exams.some((e) => e.id === draftExam.id)).toBe(false);
 
     // 4. Teacher blocked from unassigned class/subject operations
     const unassignedMaterial = await api('/api/academics/teacher/materials', {
@@ -665,7 +683,18 @@ describe('Royal International School ERP — HTTP API, RBAC & DB Integration Tes
     expect(clearJson.payment.status).toBe('settled');
     expect(clearJson.receipt.status).toBe('issued');
 
-    // 9. Refund request + principal approval
+    // 9. Over-refund blocked (400), partial refund approved -> reverses student ledger & sets partially_refunded
+    const overRefundRes = await api('/api/accounting/refunds', {
+      method: 'POST',
+      token: tokens['accountant'],
+      body: JSON.stringify({
+        paymentId: approveBody.payment.id,
+        amountRupees: 700,
+        reason: `${TEST_TAG} Exceeds INR 600 payment`,
+      }),
+    });
+    expect(overRefundRes.status).toBe(400);
+
     const refReqRes = await api('/api/accounting/refunds', {
       method: 'POST',
       token: tokens['accountant'],
@@ -686,6 +715,36 @@ describe('Royal International School ERP — HTTP API, RBAC & DB Integration Tes
     expect(refApproveRes.status).toBe(200);
     const refApproved = (await refApproveRes.json()) as { refund: { status: string } };
     expect(refApproved.refund.status).toBe('approved');
+
+    // Verify ledger totalPaidPaise reversed from (60000 + 40000 cheque) -> 90000 and payment status updated
+    const postRefundLedger = await api(`/api/accounting/student-ledger/${testStudentId}`, {
+      token: tokens['accountant'],
+    });
+    expect(postRefundLedger.status).toBe(200);
+    const postRefundJson = (await postRefundLedger.json()) as {
+      summary: { totalPaidPaise: number; totalOutstandingPaise: number };
+    };
+    expect(postRefundJson.summary.totalPaidPaise).toBe(90000);
+    expect(postRefundJson.summary.totalOutstandingPaise).toBe(35000);
+
+    const [updatedPaymentRow] = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.id, approveBody.payment.id))
+      .limit(1);
+    expect(updatedPaymentRow?.status).toBe('partially_refunded');
+
+    // Second over-refund (> remaining 500) is also blocked
+    const secondOverRefund = await api('/api/accounting/refunds', {
+      method: 'POST',
+      token: tokens['accountant'],
+      body: JSON.stringify({
+        paymentId: approveBody.payment.id,
+        amountRupees: 550,
+        reason: `${TEST_TAG} Exceeds remaining 500`,
+      }),
+    });
+    expect(secondOverRefund.status).toBe(400);
   });
 
   // ==================== 3. RFID DEVICE SECURITY, COOLDOWN & BATCH SYNC ====================
@@ -870,5 +929,51 @@ describe('Royal International School ERP — HTTP API, RBAC & DB Integration Tes
     };
     expect(providersJson.firebase).toBe(true);
     expect('secretKey' in providersJson.supabase).toBe(false);
+  });
+
+  // ==================== 5. PRE-CREATED CHILD GUARDIAN AUTO-LINK ON SIGNUP ====================
+  it('auto-links a pre-registered child when guardian later signs up via register-parent', async () => {
+    const delayedEmail = `${TEST_TAG.toLowerCase()}.delayed@test.local`;
+    const childRes = await api('/api/admin/students', {
+      method: 'POST',
+      token: tokens['school_admin'],
+      body: JSON.stringify({
+        fullName: `${TEST_TAG} Delayed Child`,
+        dob: '2015-06-12',
+        gender: 'Male',
+        classId: grade1Id,
+        sectionId: grade1ASecId,
+        guardianName: `${TEST_TAG} Delayed Guardian`,
+        guardianPhone: '+91-90888-22222',
+        guardianEmail: delayedEmail,
+      }),
+    });
+    expect(childRes.status).toBe(201);
+    const { student: delayedStudent } = (await childRes.json()) as { student: { id: number } };
+    createdIds.studentIds.push(delayedStudent.id);
+
+    const signupRes = await api('/api/auth/register-parent', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: `${TEST_TAG} Delayed Guardian`,
+        email: delayedEmail,
+        phone: '+91-90888-22222',
+        password: 'DelayedParent#2026',
+        address: 'Sector 21',
+      }),
+    });
+    expect(signupRes.status).toBe(201);
+    const signupBody = (await signupRes.json()) as { token: string; user: { id: number } };
+    createdIds.userIds.push(signupBody.user.id);
+
+    const [pRow] = await db.select().from(parents).where(eq(parents.userId, signupBody.user.id)).limit(1);
+    expect(pRow).toBeDefined();
+    createdIds.parentIds.push(pRow.id);
+
+    // Newly registered parent immediately sees the previously enrolled child's ledger
+    const ledgerRes = await api(`/api/accounting/student-ledger/${delayedStudent.id}`, {
+      token: signupBody.token,
+    });
+    expect(ledgerRes.status).toBe(200);
   });
 });

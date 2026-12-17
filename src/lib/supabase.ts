@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { resolveApiUrl } from './firebase';
 
 export interface SupabasePublicProviderConfig {
   enabled: boolean;
@@ -25,7 +26,7 @@ export async function fetchAuthProviders(): Promise<{
   firebase: boolean;
   supabase: SupabasePublicProviderConfig;
 }> {
-  const res = await fetch('/api/auth/providers');
+  const res = await fetch(resolveApiUrl('/api/auth/providers'));
   if (!res.ok) {
     return { firebase: true, supabase: { enabled: false, url: '', publishableKey: '' } };
   }

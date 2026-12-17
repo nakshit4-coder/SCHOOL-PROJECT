@@ -87,7 +87,7 @@ describe('Accounting Domain Precision & Integrity', () => {
       previousBalancePaise: 230000,
       amountPaidPaise: 230000,
       remainingBalancePaise: 0,
-      breakdown: [{ title: 'Tuition Fee', allocatedPaise: 230000 }],
+      breakdown: [{ title: 'Tuition Fee ₹2,300 — Session 2026–27', allocatedPaise: 230000 }],
     });
     expect(pdfBuf.subarray(0, 4).toString('utf8')).toBe('%PDF');
 
@@ -96,6 +96,7 @@ describe('Accounting Domain Precision & Integrity', () => {
       headers: ['Date', 'Amount'],
       rows: [['2026-12-16', 2300]],
     });
+    expect(xlsxBuf.subarray(0, 2).toString('utf8')).toBe('PK');
     expect(xlsxBuf.length).toBeGreaterThan(1000);
   });
 });

@@ -8,17 +8,21 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const connectionString = process.env['DATABASE_URL'];
-    const useConnectionString = !process.env['SQL_HOST'] && Boolean(connectionString);
+    const connectionString = process.env['DATABASE_URL']?.trim();
+    const useConnectionString =
+      Boolean(connectionString) &&
+      (!process.env['SQL_HOST'] || process.env['PREFER_DATABASE_URL'] === 'true');
+    const isLocalDb =
+      Boolean(connectionString?.includes('localhost')) ||
+      Boolean(connectionString?.includes('127.0.0.1'));
 
     global._postgresPool = new Pool(
       useConnectionString
         ? {
             connectionString,
-            ssl: connectionString?.includes('localhost') || connectionString?.includes('127.0.0.1')
-              ? undefined
-              : { rejectUnauthorized: false },
-            max: 15,
+            ssl: isLocalDb ? undefined : { rejectUnauthorized: false },
+            // Keep pool compact for Supabase Transaction/Session pooler compatibility
+            max: isLocalDb ? 15 : 5,
             connectionTimeoutMillis: 15000,
           }
         : {

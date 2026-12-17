@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   financialLedger,
@@ -7,6 +7,7 @@ import {
   payments,
   paymentSubmissions,
   receipts,
+  refunds,
   schools,
   studentFeeAssignments,
   students,
@@ -189,10 +190,13 @@ export async function approvePaymentSubmissionTx(params: {
       if (alloc <= 0) return;
 
       const newPaid = assignment.paidPaise + alloc;
-      const newStatus = computeAssignmentStatus({
-        ...assignment,
-        paidPaise: newPaid,
-      });
+      const newStatus = computeAssignmentStatus(
+        {
+          ...assignment,
+          paidPaise: newPaid,
+        },
+        new Date().toISOString().slice(0, 10)
+      );
 
       await tx
         .update(studentFeeAssignments)
@@ -378,7 +382,10 @@ export async function recordOfflinePaymentTx(params: {
           .update(studentFeeAssignments)
           .set({
             paidPaise: newPaid,
-            status: computeAssignmentStatus({ ...a, paidPaise: newPaid }),
+            status: computeAssignmentStatus(
+              { ...a, paidPaise: newPaid },
+              new Date().toISOString().slice(0, 10)
+            ),
           })
           .where(eq(studentFeeAssignments.id, a.id));
         await tx.insert(paymentAllocations).values({
@@ -530,7 +537,10 @@ export async function clearPendingChequeTx(params: {
         .update(studentFeeAssignments)
         .set({
           paidPaise: newPaid,
-          status: computeAssignmentStatus({ ...a, paidPaise: newPaid }),
+          status: computeAssignmentStatus(
+            { ...a, paidPaise: newPaid },
+            new Date().toISOString().slice(0, 10)
+          ),
         })
         .where(eq(studentFeeAssignments.id, a.id));
       await tx.insert(paymentAllocations).values({
@@ -597,6 +607,113 @@ export async function clearPendingChequeTx(params: {
     });
 
     return { payment: updated, receipt };
+  });
+}
+
+export async function reviewRefundTx(params: {
+  refundId: number;
+  decision: 'approved' | 'rejected';
+  actorUserId: number;
+  actorEmail: string;
+  actorRole: string;
+}) {
+  return db.transaction(async (tx) => {
+    const [ref] = await tx.select().from(refunds).where(eq(refunds.id, params.refundId)).limit(1);
+    if (!ref || ref.status !== 'requested') {
+      throw new Error('Refund request not pending.');
+    }
+
+    const [pay] = await tx.select().from(payments).where(eq(payments.id, ref.paymentId)).limit(1);
+    if (!pay) {
+      throw new Error('Original payment record not found.');
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const [saved] = await tx
+      .update(refunds)
+      .set({
+        status: params.decision,
+        approvedBy: params.actorUserId,
+        refundDate: todayIso,
+      })
+      .where(eq(refunds.id, params.refundId))
+      .returning();
+
+    if (params.decision === 'approved') {
+      const priorApproved = await tx
+        .select({ amountPaise: refunds.amountPaise })
+        .from(refunds)
+        .where(and(eq(refunds.paymentId, ref.paymentId), eq(refunds.status, 'approved')));
+      const totalApprovedPaise = priorApproved.reduce((s, r) => s + r.amountPaise, 0);
+      if (totalApprovedPaise > pay.amountPaise) {
+        throw new Error('Total approved refunds cannot exceed original payment amount.');
+      }
+
+      // Reverse allocated paidPaise across the payment's fee assignment allocations
+      let remainingToReverse = ref.amountPaise;
+      const allocs = await tx
+        .select()
+        .from(paymentAllocations)
+        .where(eq(paymentAllocations.paymentId, pay.id));
+
+      for (let i = allocs.length - 1; i >= 0 && remainingToReverse > 0; i--) {
+        const alloc = allocs[i];
+        const [assignment] = await tx
+          .select()
+          .from(studentFeeAssignments)
+          .where(eq(studentFeeAssignments.id, alloc.studentFeeAssignmentId))
+          .limit(1);
+        if (!assignment || assignment.paidPaise <= 0) continue;
+
+        const deduct = Math.min(remainingToReverse, alloc.amountPaise, assignment.paidPaise);
+        if (deduct <= 0) continue;
+
+        const nextPaid = Math.max(0, assignment.paidPaise - deduct);
+        const nextStatus = computeAssignmentStatus({ ...assignment, paidPaise: nextPaid }, todayIso);
+        await tx
+          .update(studentFeeAssignments)
+          .set({ paidPaise: nextPaid, status: nextStatus })
+          .where(eq(studentFeeAssignments.id, assignment.id));
+
+        remainingToReverse -= deduct;
+      }
+
+      // Update payment status so accounting reports reflect full vs partial refund
+      const nextPayStatus = totalApprovedPaise >= pay.amountPaise ? 'refunded' : 'partially_refunded';
+      await tx.update(payments).set({ status: nextPayStatus }).where(eq(payments.id, pay.id));
+
+      await tx.insert(financialLedger).values({
+        studentId: ref.studentId,
+        paymentId: ref.paymentId,
+        entryType: 'debit_refund',
+        amountPaise: ref.amountPaise,
+        description: `Approved refund: ${ref.reason}`,
+        actorUserId: params.actorUserId,
+      });
+
+      const parentUserIds = await getUserNotificationTarget(ref.studentId);
+      for (const pid of parentUserIds) {
+        await tx.insert(notifications).values({
+          userId: pid,
+          title: 'Fee Refund Approved',
+          message: `A refund of ${formatPaiseToInr(ref.amountPaise)} (Ref: ${pay.transactionReference}) has been approved and reflected in your student ledger.`,
+          category: 'fee',
+          linkPath: '/portal/parent',
+        });
+      }
+    }
+
+    await writeAuditLog({
+      actorUserId: params.actorUserId,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+      action: `REFUND_${params.decision.toUpperCase()}`,
+      entityType: 'refund',
+      entityId: params.refundId,
+      details: { paymentId: ref.paymentId, amountPaise: ref.amountPaise },
+    });
+
+    return saved;
   });
 }
 

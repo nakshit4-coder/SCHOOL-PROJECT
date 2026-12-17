@@ -20,7 +20,7 @@ import {
   processRfidEventTx,
 } from '../domain/rfid.ts';
 import { getTeacherAssignments, requireAuth, requireRoles, type AuthenticatedRequest } from '../rbac.ts';
-import { generateApiKey, writeAuditLog } from '../security.ts';
+import { generateApiKey, rateLimit, writeAuditLog } from '../security.ts';
 
 const router = Router();
 
@@ -142,7 +142,7 @@ router.patch(
 );
 
 // Hardware Endpoint: Device Heartbeat
-router.post('/devices/heartbeat', async (req, res) => {
+router.post('/devices/heartbeat', rateLimit(120, 60_000), async (req, res) => {
   try {
     const deviceCode = String(req.headers['x-device-code'] || '').trim().toUpperCase();
     const apiKey = String(req.headers['x-device-key'] || '').trim();
@@ -166,7 +166,7 @@ router.post('/devices/heartbeat', async (req, res) => {
 });
 
 // Hardware Endpoint: Single RFID Attendance Scan
-router.post('/attendance', async (req, res) => {
+router.post('/attendance', rateLimit(120, 60_000), async (req, res) => {
   try {
     const deviceCode = String(req.headers['x-device-code'] || '').trim().toUpperCase();
     const apiKey = String(req.headers['x-device-key'] || '').trim();
@@ -208,7 +208,7 @@ router.post('/attendance', async (req, res) => {
 });
 
 // Hardware Endpoint: Batch Offline Synchronization
-router.post('/attendance/batch', async (req, res) => {
+router.post('/attendance/batch', rateLimit(120, 60_000), async (req, res) => {
   try {
     const deviceCode = String(req.headers['x-device-code'] || '').trim().toUpperCase();
     const apiKey = String(req.headers['x-device-key'] || '').trim();
